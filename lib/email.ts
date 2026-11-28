@@ -4,6 +4,7 @@ import type { Lead } from './db/schema';
 import { formatCallDuration, parseEmailList } from './followup';
 import { flightInterestLabel } from '@/lib/constants';
 import { leadRecipients, type LeadOwner } from './rotation';
+import { callbackOn } from './voice/callback';
 
 const FROM_DEFAULT = 'GoFlyTexas <info@goflytexas.com>';
 const ADMIN_DEFAULT = 'info@goflytexas.com';
@@ -157,6 +158,11 @@ export async function sendAdminNotification(
   const adminUrl = `${SITE_URL}/admin/leads/${lead.id}`;
   const source = attributionLabel(lead.attribution);
   const phoneDigits = lead.phone ? lead.phone.replace(/\D/g, '') : '';
+  // Jim 2026-11-27: the callback goes through our line so the customer sees
+  // GoFlyTexas and the conversation lands on the lead. Only when the switch is
+  // on and the lead went to a person (it is that person's cell we ring).
+  const throughLine = callbackOn() && !!owner && !!lead.phone;
+  const callBackUrl = `${SITE_URL}/call-back?token=${lead.contactToken}`;
   // Source-forward, no response-time nagging (Jim 2026-08-31: "my partner is
   // not going to like the idea he is being babysat") — the eyebrow says how
   // the lead came in, nothing more.
@@ -167,9 +173,12 @@ export async function sendAdminNotification(
       <p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:${eyebrowColor};font-weight:700;">${eyebrow}</p>
       <h2 style="color:#0c2340;margin:0 0 12px;">${escape(lead.name)} &middot; ${escape(interest)}</h2>
       ${
-        lead.phone
-          ? `<p style="margin:0 0 8px;"><a href="tel:+1${phoneDigits}" style="display:inline-block;background:#0c2340;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;font-size:16px;">&#128222; Call ${escape(lead.phone)}</a></p>`
-          : ''
+        throughLine
+          ? `<p style="margin:0 0 8px;"><a href="${callBackUrl}" style="display:inline-block;background:#0c2340;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;font-size:16px;">&#128222; Call through the GoFlyTexas line</a></p>
+      <p style="margin:0 0 8px;font-size:12px;color:#6b7280;">We ring your cell, you press 1, and they see GoFlyTexas calling. The conversation is written on the lead. Or call from your own phone: <a href="tel:+1${phoneDigits}" style="color:#0c2340;font-weight:600;">${escape(lead.phone!)}</a></p>`
+          : lead.phone
+            ? `<p style="margin:0 0 8px;"><a href="tel:+1${phoneDigits}" style="display:inline-block;background:#0c2340;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;font-size:16px;">&#128222; Call ${escape(lead.phone)}</a></p>`
+            : ''
       }
       ${
         lead.email

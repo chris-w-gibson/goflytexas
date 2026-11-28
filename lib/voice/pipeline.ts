@@ -19,6 +19,8 @@ import {
   recordEmailEvent,
 } from '@/lib/leads';
 import { giveLeadToSafely, handOutLeadSafely, ownerOf } from '@/lib/rotationStore';
+import { callbackTalkNote } from './callback';
+import { callbackAuthor } from './callbackFlow';
 import { extractCall, fallbackExtraction, isRecentDuplicate, type ExtractionMode } from './extract';
 import {
   normalizeFromCallRow,
@@ -132,6 +134,47 @@ export async function processCallEnd(
 }
 
 /**
+ * A callback we placed through our line (Jim 2026-11-22: "they returned the
+ * call. Here's the conversation."). The lead is known from the moment the
+ * button was pressed, so nothing is created, handed out or emailed: the
+ * conversation is summarised and written on that lead under the person's name.
+ * Re-running a call that was already filed refreshes its summary and writes no
+ * second note.
+ */
+async function processCallback(call: Call, n: NormalizedCallEnd): Promise<Call> {
+  const staffName = n.answeredByName ?? 'Staff';
+  const mode: ExtractionMode = { kind: 'human', staffName };
+  const again = call.status === 'processed';
+  const kind = classifyHumanCall({ durationSec: n.durationSec, turns: n.transcript });
+  let heard: CallExtraction | null = null;
+  if (kind !== 'no_message') {
+    heard =
+      (await countPipelineCallsSince(startOfUtcDay())) > dailyCallLimit()
+        ? fallbackExtraction(n.transcript, n.toNumber, mode)
+        : await extractCall(getClient(), voiceModel(), n.transcript, n.toNumber, mode);
+  }
+  if (call.leadId && !again) {
+    await addLeadNote({
+      leadId: call.leadId,
+      authorName: callbackAuthor(staffName),
+      body: callbackTalkNote({
+        durationSec: n.durationSec,
+        summary: heard?.summary ?? null,
+        followUps: heard?.followUps,
+        booking: heard?.booking,
+      }),
+    });
+    await markContactedAt(call.leadId, n.endedAt ?? n.startedAt ?? new Date());
+  }
+  await finalizeCall(call.id, {
+    status: 'processed',
+    ...(heard ? { extracted: heard, summary: heard.summary } : {}),
+    transcriptionStatus: 'done',
+  });
+  return (await getCallById(call.id)) ?? call;
+}
+
+/**
  * The single post-call brain. Branches on who answered:
  * - ai:    AI-shaped no-message/spam heuristics, "Missed call" alert with ack
  * - human: gentler classifier, staff-aware extraction, lead stamped as a human
@@ -142,6 +185,9 @@ export async function processStoredCall(
   n: NormalizedCallEnd,
   opts?: ProcessOpts,
 ): Promise<Call> {
+  // Before anything else: a callback's "from" is our own person's cell, which
+  // the own-phone check below would file as a test.
+  if (call.direction === 'out') return processCallback(call, n);
   const human = n.answeredBy === 'human';
   const staffName = n.answeredByName ?? 'Staff';
   const mode: ExtractionMode = human ? { kind: 'human', staffName } : { kind: 'ai' };
@@ -357,7 +403,10 @@ export async function processTwilioCall(
     try {
       let fresh = claimed;
       if (opts?.force || !fresh.transcript?.length) {
-        const { turns, raw } = await transcribeRecording(fresh.recordingUrl!, twilioTranscribeOpts());
+        const { turns, raw } = await transcribeRecording(
+          fresh.recordingUrl!,
+          fresh.direction === 'out' ? { ...twilioTranscribeOpts(), callerChannel: 1 } : twilioTranscribeOpts(),
+        );
         fresh = await upsertTwilioCall({
           callSid,
           transcript: turns,

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
   archiveLeadAction,
+  callBackAction,
   deleteLeadAction,
   markContactedAction,
   setOwnerAction,
@@ -21,13 +22,32 @@ import { asc, eq } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { users } from '@/lib/db/schema';
 import { centralDateTime } from '@/lib/centralTime';
+import { callbackOn, callbackRefusalWords, cellEnding, type CallbackRefusal } from '@/lib/voice/callback';
+import { callbackStaff } from '@/lib/voice/callbackStore';
 
 export const dynamic = 'force-dynamic';
 
 // Subscription is its own toggle now (Jim 2026-09-24), not a status.
 const STATUSES = PIPELINE_STATUSES;
 
-export default async function LeadDetailPage({ params }: { params: { id: string } }) {
+const CALLBACK_REFUSALS: readonly CallbackRefusal[] = [
+  'off',
+  'no_line',
+  'no_customer_phone',
+  'no_person',
+  'no_cell',
+  'own_number',
+  'in_progress',
+  'failed',
+];
+
+export default async function LeadDetailPage({
+  params,
+  searchParams,
+}: {
+  params: { id: string };
+  searchParams?: { callback?: string };
+}) {
   const lead = await getLeadById(params.id);
   if (!lead) notFound();
   const [session, names, takers] = await Promise.all([
@@ -36,6 +56,11 @@ export default async function LeadDetailPage({ params }: { params: { id: string 
     db.select({ id: users.id, name: users.name }).from(users).where(eq(users.disabled, false)).orderBy(asc(users.name)),
   ]);
   const ownerName = lead.ownerId ? names.get(lead.ownerId) : undefined;
+  // Calling back through our line rings the cell of whoever is signed in.
+  const throughLine = callbackOn() && !!session && !!lead.phone;
+  const me = throughLine ? await callbackStaff(session.uid).catch(() => null) : null;
+  const callbackPlaced = searchParams?.callback === 'placed';
+  const callbackRefused = CALLBACK_REFUSALS.find((r) => r === searchParams?.callback);
 
   return (
     <div className="space-y-6 max-w-3xl">
@@ -61,7 +86,36 @@ export default async function LeadDetailPage({ params }: { params: { id: string 
 
       <div className="bg-white rounded-lg border border-slate-200 p-6 space-y-3 text-sm">
         <Row label="Email">{lead.email ? <a href={`mailto:${lead.email}`} className="text-sky-700 hover:underline">{lead.email}</a> : <span className="text-slate-400">— (phone only)</span>}</Row>
-        <Row label="Phone">{lead.phone ? <a href={`tel:${lead.phone}`} className="text-sky-700 hover:underline">{lead.phone}</a> : '—'}</Row>
+        <Row label="Phone">
+          <span className="inline-flex flex-wrap items-center gap-3">
+            {lead.phone ? <a href={`tel:${lead.phone}`} className="text-sky-700 hover:underline">{lead.phone}</a> : '—'}
+            {throughLine ? (
+              <form action={callBackAction} className="inline-flex items-center gap-2" data-testid="callback-form">
+                <input type="hidden" name="id" value={lead.id} />
+                <button
+                  type="submit"
+                  className="border border-navy-900 text-navy-900 px-2 py-1 rounded text-xs font-medium hover:bg-slate-50"
+                >
+                  Call through our line
+                </button>
+                <span className="text-xs text-slate-500">
+                  {cellEnding(me?.phone)
+                    ? `Rings your cell (ending ${cellEnding(me?.phone)}); press 1 and we ring them.`
+                    : 'Needs your cell saved on Users.'}
+                </span>
+              </form>
+            ) : null}
+          </span>
+          {callbackPlaced ? (
+            <span className="block text-xs text-green-800 mt-1" data-testid="callback-notice">
+              Ringing your cell now. Pick up and press 1, and we ring {lead.name}.
+            </span>
+          ) : callbackRefused ? (
+            <span className="block text-xs text-amber-800 mt-1" data-testid="callback-notice">
+              {callbackRefusalWords(callbackRefused, me?.name)}
+            </span>
+          ) : null}
+        </Row>
         <Row label="Interest">{lead.flightInterest ? flightInterestLabel(lead.flightInterest) : '—'}</Row>
         <Row label="Preferred contact">{lead.preferredContact ?? 'email'}</Row>
         <Row label="Went to">

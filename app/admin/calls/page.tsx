@@ -3,6 +3,7 @@ import { listCalls, listChildrenByParent } from '@/lib/calls';
 import type { Call } from '@/lib/db/schema';
 import { formatCallDuration } from '@/lib/followup';
 import { formatPhoneDisplay } from '@/lib/voice/phone';
+import { callbackStatusWords, callbackWords } from '@/lib/voice/callback';
 import { ringThroughWords } from '@/lib/voice/ringThrough';
 import { teamPhones } from '@/lib/voice/testCallerStore';
 import { testCallerName, testCallWords } from '@/lib/voice/testCallers';
@@ -59,6 +60,10 @@ function staffLabel(c: Call): string {
 
 function summaryLine(c: Call): string {
   if (c.summary) return c.summary;
+  if (c.direction === 'out') {
+    const words = callbackStatusWords(c.status, c.endedReason);
+    if (words) return words;
+  }
   const firstUser = c.transcript?.find((t) => t.role === 'user')?.text;
   if (firstUser) return firstUser;
   if (c.status === 'no_message') return 'No message left';
@@ -100,7 +105,8 @@ export default async function CallsPage({
         <p className="text-sm text-slate-600 mt-1">
           Every call to (940) 905-3090. Answered calls are transcribed and filed under the
           team member&apos;s name; calls nobody picks up go to the AI assistant. Hang-ups and
-          robocalls are logged only.
+          robocalls are logged only. A callback one of us placed through the line is listed too, as
+          &ldquo;to&rdquo; the customer&apos;s number.
         </p>
         <p className="text-sm text-slate-600 mt-1">
           A call from one of our own phones (a cell saved on Users, or anyone on the on-call list) is
@@ -115,7 +121,9 @@ export default async function CallsPage({
           {calls.map((c) => {
             const child = c.platform === 'twilio' ? children.get(c.platformCallId) : undefined;
             const rec = recordingLink(c, '');
-            const ours = testCallerName(c.fromNumber, ourPhones);
+            const outbound = c.direction === 'out';
+            // On a callback the "from" is our own person's cell by design, not a test caller.
+            const ours = outbound ? null : testCallerName(c.fromNumber, ourPhones);
             return (
               <details
                 key={c.id}
@@ -126,7 +134,9 @@ export default async function CallsPage({
                 <summary className="p-4 cursor-pointer select-none flex flex-wrap gap-3 items-center">
                   <span className="font-medium text-navy-900">{whenCT(c.startedAt ?? c.createdAt)}</span>
                   <span className="text-sm text-slate-700">
-                    {formatPhoneDisplay(c.fromNumber) ?? 'Caller ID withheld'}
+                    {outbound
+                      ? `to ${formatPhoneDisplay(c.toNumber) ?? 'a lead'}`
+                      : (formatPhoneDisplay(c.fromNumber) ?? 'Caller ID withheld')}
                   </span>
                   <span className="text-xs text-slate-500">{formatCallDuration(c.durationSec)}</span>
                   <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${badge(c.status)}`}>
@@ -156,6 +166,11 @@ export default async function CallsPage({
                   <span className="text-sm text-slate-600 truncate max-w-xl basis-full sm:basis-auto">
                     {summaryLine(c)}
                   </span>
+                  {outbound ? (
+                    <span className="text-xs text-slate-600 basis-full" data-testid="callback">
+                      {callbackWords({ staffName: c.answeredByName, toNumber: c.toNumber })}
+                    </span>
+                  ) : null}
                   {c.status === 'test' ? (
                     <span className="text-xs text-violet-900 basis-full" data-testid="test-call">
                       {testCallWords(ours)}
@@ -216,7 +231,7 @@ export default async function CallsPage({
                           }
                         >
                           <span className="block text-[10px] uppercase tracking-wide text-slate-400 mb-1">
-                            {t.role === 'user' ? 'Caller' : staffLabel(c)}
+                            {t.role === 'user' ? (outbound ? 'Customer' : 'Caller') : staffLabel(c)}
                           </span>
                           <span className="whitespace-pre-wrap">{t.text}</span>
                         </div>

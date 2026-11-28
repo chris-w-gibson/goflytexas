@@ -360,3 +360,50 @@ used a turn in the rotation and started the reminders. Jim: "not telling me hey,
   (`reprocessCallAction` with `real=1`), so it becomes a lead and is handed out the usual way. Use
   it to show the lead half of a ring-through test, then delete that lead.
 - No migration: `calls.status` is text.
+
+## Calling a lead back through our line (Jim's 11/22 and 11/27 calls, GFT-1122-06 / GFT-1127-06)
+
+Jim: "if they click the telephone number on the email, it's not going to have that transcript, is
+it?… they're just going to see GoFly Texas was calling… and then it'll pull all the transcripts."
+
+- **Off unless `VOICE_CALLBACK=on`.** With it off the lead email and the lead sheet are exactly
+  what they were and nothing can be dialed. It has unit tests and a real-Postgres run of its SQL;
+  **it has never placed a live call.** Switch it on only for a test with real phones, after cells
+  are saved on Users.
+- **How the call moves.** A press of "Call through the GoFlyTexas line" (lead email →
+  `/call-back?token=<contact token>`, a page whose button does the POST, because mail scanners
+  open links) or "Call through our line" (lead sheet) places OUR call from `VOICE_TWILIO_NUMBER`
+  to the person's own cell (`twilioRest.createCall`, 25 s). They hear who we are about to call
+  and press 1 (`/api/voice/twilio/callback/connect` → `/go`); only then is the customer dialed,
+  with our number as caller ID, recorded on two channels (`callbackDialTwiml`). `/callback/done`
+  is the dial's result and `/callback/status` the end of the person's leg.
+- **Whose cell rings:** from the email, the cell saved for the person the lead went to
+  (`leads.owner_id`), never a number from the form or the link; from the lead sheet, the cell of
+  whoever is signed in. No cell saved = the page says so and offers a normal call.
+- **The row is `calls.direction = 'out'`** (migration `0015`): `from_number` our person's cell,
+  `to_number` the customer, `lead_id` set when the button is pressed, `answered_by_name` the
+  person. `ringing` (their cell) → `answered` (pressed 1) → `processed` (transcribed), or
+  `no_message` with `ended_reason` `callback:not-taken | no_answer | busy | failed`. Every write
+  in `callbackStore.ts` names `direction = 'out'`, so an inbound call can never be moved by it.
+  Rules, wording and TwiML are pure in `lib/voice/callback.ts`; the order of events is
+  `lib/voice/callbackFlow.ts`, tested with stand-ins for the database and the phone network.
+- **What lands on the lead.** They spoke (or a voicemail was left): first-response time is
+  stamped when the dial ends, and when the recording is transcribed a note "Called back through
+  the GoFlyTexas line (4 min): <summary>" with what was booked and the follow-ups is written
+  under "<person> (phone)" (`processCallback` in `pipeline.ts`). No answer or busy: a note, and
+  no contact stamp. Our person never picked up or never pressed 1: nothing on the lead. No lead
+  is created, nothing is handed out, no email is sent. The call shows on the lead sheet under
+  Phone calls and on Calls as "to <number>".
+- **The customer is the second channel.** On a call we place, the parent leg is our own person,
+  so the transcript is read with `callerChannel: 1` (a call that came in keeps 0).
+- **`processStoredCall` sends a callback to `processCallback` before anything else**: its
+  "from" is our own person's cell, which the own-phone check would otherwise file as a test.
+- A second press while a callback for the same lead is ringing or talking dials nothing
+  (`CALLBACK_REDIAL_WAIT_SECONDS`).
+- **Assumed from Twilio's behaviour, to be proven on the first test call:** the recording
+  callback of a `<Dial record>` on a call we placed carries the parent CallSid, as it does on a
+  call that came in; `<Dial callerId>` with our own Twilio number needs no further verification.
+- Not built: saying "this call may be recorded" to the customer (answered inbound calls do not
+  say it either); a callback from the Leads list row.
+- Migration `drizzle/0015_call_direction.sql` is hand-applied like 0006-0014 and must land
+  before the deploy that reads the new column: every `select()` on `calls` names it.
