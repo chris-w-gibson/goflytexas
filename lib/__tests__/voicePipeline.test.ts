@@ -473,6 +473,115 @@ describe('a call from one of our own phones', () => {
   });
 });
 
+// Jim 2026-11-22: "if they hit the callback number, can we make it
+// automatically write in the conversation?"
+describe('a callback placed through our line', () => {
+  const marksCell = '+18175550111';
+  const callbackRow = (over: Partial<Call> = {}) =>
+    row({
+      direction: 'out',
+      leadId: 'lead-7',
+      fromNumber: marksCell,
+      toNumber: '+18175550142',
+      answeredBy: 'human',
+      answeredByName: 'Mark King',
+      status: 'answered',
+      durationSec: 232,
+      transcript: null,
+      ...over,
+    } as Partial<Call>);
+
+  beforeEach(() => {
+    // Mark's cell is one of our own phones: on a call that came in it would be a test.
+    vi.mocked(testCallerFor).mockImplementation(async (from) => (from === marksCell ? 'Mark King' : null));
+  });
+
+  it('writes the conversation on the lead it was placed for, under the person\'s name', async () => {
+    const r = callbackRow();
+    vi.mocked(calls.getCallByPlatformId).mockResolvedValue(r);
+    vi.mocked(calls.claimTranscription).mockResolvedValue(r);
+    vi.mocked(calls.upsertTwilioCall).mockResolvedValue(
+      callbackRow({ transcript: [{ role: 'user', text: 'Hello? Yes, Saturday morning works for the discovery flight.' }] }),
+    );
+    await processTwilioCall('CA123');
+
+    // Our person is the parent leg on a call we placed, so the customer is the other channel.
+    expect(vi.mocked(transcribeRecording).mock.calls[0][1]).toMatchObject({ callerChannel: 1 });
+    expect(vi.mocked(extractCall).mock.calls[0][4]).toEqual({ kind: 'human', staffName: 'Mark King' });
+    expect(leads.addLeadNote).toHaveBeenCalledTimes(1);
+    expect(leads.addLeadNote).toHaveBeenCalledWith({
+      leadId: 'lead-7',
+      authorName: 'Mark King (phone)',
+      body:
+        'Called back through the GoFlyTexas line (4 min): Sarah wants a discovery flight Tuesday.\n' +
+        'Booked: Discovery flight, Tuesday 3pm\n' +
+        'Follow-ups: Jim to confirm Tuesday 3pm',
+    });
+    expect(leads.markContactedAt).toHaveBeenCalledWith('lead-7', endedAt);
+    expect(calls.finalizeCall).toHaveBeenCalledWith('call-uuid', {
+      status: 'processed',
+      extracted: extraction,
+      summary: extraction.summary,
+      transcriptionStatus: 'done',
+    });
+  });
+
+  it('makes no lead, hands nothing out, sends no email, and is not taken for a test call', async () => {
+    const r = callbackRow({ transcript: [{ role: 'user', text: 'Hello? Yes, Saturday morning works for me.' }] });
+    vi.mocked(calls.getCallByPlatformId).mockResolvedValue(r);
+    vi.mocked(calls.claimTranscription).mockResolvedValue(r);
+    await processTwilioCall('CA123');
+    expect(leads.createLead).not.toHaveBeenCalled();
+    expect(leads.findRecentLeadByPhone).not.toHaveBeenCalled();
+    expect(handOutLeadSafely).not.toHaveBeenCalled();
+    expect(giveLeadToSafely).not.toHaveBeenCalled();
+    expect(sendAdminNotification).not.toHaveBeenCalled();
+    expect(testCallerFor).not.toHaveBeenCalled();
+    expect(calls.finalizeCall).not.toHaveBeenCalledWith('call-uuid', expect.objectContaining({ status: 'test' }));
+  });
+
+  it('a call that came in is still transcribed with the caller on the first channel', async () => {
+    const r = row({ transcript: null });
+    vi.mocked(calls.getCallByPlatformId).mockResolvedValue(r);
+    vi.mocked(calls.claimTranscription).mockResolvedValue(r);
+    vi.mocked(calls.upsertTwilioCall).mockResolvedValue(row());
+    await processTwilioCall('CA123');
+    expect(vi.mocked(transcribeRecording).mock.calls[0][1]).not.toHaveProperty('callerChannel');
+  });
+
+  it('a recording with nothing on it still leaves a note and asks the model nothing', async () => {
+    const r = callbackRow({ durationSec: 3, transcript: [] });
+    vi.mocked(calls.getCallByPlatformId).mockResolvedValue(r);
+    vi.mocked(calls.claimTranscription).mockResolvedValue(r);
+    vi.mocked(calls.upsertTwilioCall).mockResolvedValue(r);
+    await processTwilioCall('CA123');
+    expect(extractCall).not.toHaveBeenCalled();
+    expect(vi.mocked(leads.addLeadNote).mock.calls[0][0].body).toBe(
+      'Called back through the GoFlyTexas line (1 min). Nothing could be made out on the recording.',
+    );
+    expect(calls.finalizeCall).toHaveBeenCalledWith('call-uuid', { status: 'processed', transcriptionStatus: 'done' });
+  });
+
+  it('re-running a callback that was already filed writes no second note', async () => {
+    const r = callbackRow({ status: 'processed', transcript: [{ role: 'user', text: 'Hello? Yes, Saturday morning works for me.' }] });
+    vi.mocked(calls.getCallByPlatformId).mockResolvedValue(r);
+    vi.mocked(calls.claimTranscription).mockResolvedValue(r);
+    vi.mocked(calls.upsertTwilioCall).mockResolvedValue(r);
+    await processTwilioCall('CA123', { force: true });
+    expect(leads.addLeadNote).not.toHaveBeenCalled();
+    expect(calls.finalizeCall).toHaveBeenCalledWith('call-uuid', expect.objectContaining({ status: 'processed' }));
+  });
+
+  it('a lead deleted since the call: the call is filed and nothing is written', async () => {
+    const r = callbackRow({ leadId: null, transcript: [{ role: 'user', text: 'Hello? Yes, Saturday morning works for me.' }] });
+    vi.mocked(calls.getCallByPlatformId).mockResolvedValue(r);
+    vi.mocked(calls.claimTranscription).mockResolvedValue(r);
+    await processTwilioCall('CA123');
+    expect(leads.addLeadNote).not.toHaveBeenCalled();
+    expect(leads.markContactedAt).not.toHaveBeenCalled();
+  });
+});
+
 describe('processRawPayload', () => {
   it('refuses twilio and ignores unknown platforms', async () => {
     await expect(processRawPayload('twilio', {})).rejects.toThrow(/processTwilioCall/);

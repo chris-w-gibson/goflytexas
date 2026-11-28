@@ -17,6 +17,10 @@ import { leadInputSchema } from '@/lib/validation';
 import { getSessionFromCookies, getUserById } from '@/lib/auth';
 import { addLeadNote } from '@/lib/leads';
 import { setLeadOwner } from '@/lib/rotationStore';
+import { getLeadById } from '@/lib/leads';
+import { callbackDeps } from '@/lib/voice/callbackDeps';
+import { startCallback } from '@/lib/voice/callbackFlow';
+import { callbackStaff } from '@/lib/voice/callbackStore';
 
 // Subscription is no longer a status (Jim 2026-09-24) — it has its own toggle.
 const VALID_STATUSES: readonly LeadStatus[] = PIPELINE_STATUSES;
@@ -94,6 +98,23 @@ export async function setOwnerAction(formData: FormData) {
     body: owner ? `Handed to ${owner.name}.` : 'Taken back: nobody holds this lead now.',
   });
   revalidateLead(id);
+}
+
+/**
+ * "Call through our line" on the lead sheet (Jim 2026-11-27). Rings the cell
+ * saved for whoever is signed in; the customer is dialed only after that
+ * person presses 1. The page comes back saying what happened.
+ */
+export async function callBackAction(formData: FormData) {
+  const session = await getSessionFromCookies();
+  if (!session) throw new Error('Sign in to place a call');
+  const id = String(formData.get('id') ?? '');
+  const lead = id ? await getLeadById(id) : undefined;
+  if (!lead) throw new Error('Lead not found');
+  const staff = await callbackStaff(session.uid);
+  const r = await startCallback(callbackDeps(), { lead, staff });
+  revalidatePath('/admin/calls');
+  redirect(`/admin/leads/${lead.id}?callback=${r.ok ? 'placed' : r.why}`);
 }
 
 /** "Unsubscribe" / "Resubscribe" on the lead sheet — the flag, not the status. */

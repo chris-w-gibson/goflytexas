@@ -14,6 +14,12 @@ export type TranscribeOpts = {
   keyterms?: string[];
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /**
+   * Which channel of a two-channel recording is the customer. 0 (the default)
+   * for a call that came in: the parent leg is the caller. 1 for a callback we
+   * placed: the parent leg is our own person and the dialed leg the customer.
+   */
+  callerChannel?: 0 | 1;
 };
 
 export const DEFAULT_KEYTERMS = [
@@ -171,5 +177,8 @@ export async function transcribeRecording(
   });
   if (!res.ok) throw new Error(`Deepgram failed: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
   const raw: unknown = await res.json();
-  return { turns: deepgramToTurns(raw, { callerChannel: 0 }), raw, channels };
+  // A one-channel recording is told apart by speaker, and whoever speaks first
+  // (the person answering) is the customer either way.
+  const callerChannel = channels === 2 ? (opts.callerChannel ?? 0) : 0;
+  return { turns: deepgramToTurns(raw, { callerChannel }), raw, channels };
 }

@@ -210,6 +210,10 @@ export const calls = pgTable('calls', {
   // 0014: a caller who asked for a person inside an AI call: who was rung and
   // how it ended. Null = nobody was asked for.
   ringThrough: jsonb('ring_through').$type<RingThroughState | null>(),
+  // 0015: 'out' = a callback we placed to a lead through our line (from_number
+  // is our person's cell, to_number the customer, lead_id set when it is
+  // placed). Null = a call that came in.
+  direction: text('direction').$type<'out' | null>(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

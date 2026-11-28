@@ -28,7 +28,7 @@ export async function CallsSection({ leadId }: { leadId: string }) {
               </span>
               <span className="text-xs text-slate-500">{formatCallDuration(c.durationSec)}</span>
               <span className="inline-block rounded-full border border-slate-300 px-2 py-0.5 text-xs text-slate-700">
-                answered by {staff}
+                {c.direction === 'out' ? `callback by ${staff}` : `answered by ${staff}`}
               </span>
               {rec ? (
                 <a href={rec} target="_blank" rel="noreferrer" className="text-xs text-sky-700 hover:underline">
@@ -51,7 +51,7 @@ export async function CallsSection({ leadId }: { leadId: string }) {
                   }
                 >
                   <span className="block text-[10px] uppercase tracking-wide text-slate-400 mb-0.5">
-                    {t.role === 'user' ? 'Caller' : staff}
+                    {t.role === 'user' ? (c.direction === 'out' ? 'Customer' : 'Caller') : staff}
                   </span>
                   <span className="whitespace-pre-wrap">{t.text}</span>
                 </div>
