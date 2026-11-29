@@ -293,8 +293,14 @@ export const mediaItems = pgTable('media_items', {
   height: integer('height'),
   durationSec: integer('duration_sec'),
   note: text('note'),
-  // Everyone shown agreed to be posted publicly. Off until someone says so.
+  // The admin's sign-off: everyone shown agreed and it may be posted publicly.
+  // Off until an admin says so; anything that drafts or posts reads only this.
   clearedToPost: boolean('cleared_to_post').notNull().default(false),
+  // 0016: who signed it off, and who asked for it to be posted (Jim 11/27).
+  clearedAt: timestamp('cleared_at', { withTimezone: true }),
+  clearedByName: text('cleared_by_name'),
+  postRequestedAt: timestamp('post_requested_at', { withTimezone: true }),
+  postRequestedByName: text('post_requested_by_name'),
   uploadedBy: uuid('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
   uploadedByName: text('uploaded_by_name').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

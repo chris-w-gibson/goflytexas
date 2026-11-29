@@ -116,7 +116,11 @@ type Signed = {
   thumbUploadUrl: string | null;
 };
 
-export function MediaUploader() {
+/**
+ * One tick at upload. An admin's tick is the sign-off; anyone else's says
+ * "we want to post this" and waits for an admin (Jim 2026-11-27).
+ */
+export function MediaUploader({ canSignOff }: { canSignOff: boolean }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const counter = useRef(0);
@@ -169,7 +173,8 @@ export function MediaUploader() {
             height: thumb?.height ?? null,
             durationSec: thumb?.durationSec ?? null,
             note,
-            cleared,
+            cleared: canSignOff && cleared,
+            wants: !canSignOff && cleared,
           });
           patch(id, { state: 'done', progress: 1 });
           added += 1;
@@ -188,7 +193,7 @@ export function MediaUploader() {
         router.refresh();
       }
     },
-    [busy, cleared, note, patch, router],
+    [busy, canSignOff, cleared, note, patch, router],
   );
 
   const done = jobs.filter((j) => j.state === 'done').length;
@@ -239,7 +244,9 @@ export function MediaUploader() {
           data-testid="media-cleared"
         />
         <span>
-          OK to post publicly. Everyone shown has agreed, and a parent has for anyone under 18.
+          {canSignOff
+            ? 'OK to post publicly. Everyone shown has agreed, and a parent has for anyone under 18.'
+            : 'We want to post this. Everyone shown has agreed, and a parent has for anyone under 18. An admin signs it off before it is posted.'}
         </span>
       </label>
       <input

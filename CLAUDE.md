@@ -180,8 +180,15 @@ for media content… users drop their content in a general media tab".
   in the shape the sign route issues for that item (`isKeyFor`).
 - Thumbnails are made in the browser (a 640 px JPEG; a frame for a video) and stored beside the
   file as `<id>.thumb.jpg`. A HEIC picked on a desktop gets no thumbnail and shows its file name.
-- `cleared_to_post` ("OK to post") is off until someone ticks it. Anything that later drafts or
-  publishes posts reads only rows with it on.
+- `cleared_to_post` ("OK to post") is the admin's sign-off (Jim 11/27, GFT-1127-04). Anything
+  that drafts or publishes posts reads only rows with it on. Anyone signed in can tick "We want
+  to post this" (`post_requested_at`, `post_requested_by_name`), which puts the item on the
+  "Waiting for sign-off" filter; only an admin's save or upload sets the sign-off
+  (`cleared_at`, `cleared_by_name`). The rule is `nextPostMarks` in `lib/media/rules.ts`, and
+  `postAskFromForm` never reads the sign-off from a staff session. An admin taking a sign-off
+  back also drops the ask. Items ticked before 11/29 keep the tick with no name. Nothing tells
+  the admins that an item is waiting; they see the count on the filter. Migration
+  `drizzle/0016_media_post_request.sql`.
 - Development: `MEDIA_LOCAL_DIR` stands in for the bucket through `/admin/media/local`, only
   when `NODE_ENV` is not production.
 - Migrations `drizzle/0009_on_call.sql` and `drizzle/0010_media_library.sql` are hand-applied
