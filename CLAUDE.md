@@ -407,3 +407,19 @@ it?… they're just going to see GoFly Texas was calling… and then it'll pull 
   say it either); a callback from the Leads list row.
 - Migration `drizzle/0015_call_direction.sql` is hand-applied like 0006-0014 and must land
   before the deploy that reads the new column: every `select()` on `calls` names it.
+
+## Privacy policy and terms (`/privacy`, `/terms`; for the texting registration, GFT-1127-03)
+
+- The texting registration is reviewed against these two pages. The lines a carrier reviewer
+  looks for (the mobile number is not shared for marketing, message frequency, "Message and data
+  rates may apply", STOP, HELP, carriers not liable, not a condition of purchase) live once in
+  `lib/legal.ts` (`SMS`) and both pages print them; `lib/__tests__/legalPages.test.ts` fails if a
+  page drops one. The terms' text-message section has the address `/terms#text-messages`.
+- **The pages make promises the business has to keep:** no marketing texts; texts only to someone
+  who asked for one or texted first; follow-up email stops on unsubscribe; a copy, correction or
+  deletion of a person's information on request, answered within 30 days; calls may be recorded.
+  Change the wording and `LEGAL.effective` together.
+- `LEGAL.businessName` must be the name the registration is filed under. It reads "GoFlyTexas";
+  the legal entity's name had not been confirmed when the pages were written.
+- Not done: consent wording beside the phone field on the contact form (the registration may ask
+  for it), and the registration itself.

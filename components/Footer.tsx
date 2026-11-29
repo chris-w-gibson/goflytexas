@@ -65,6 +65,10 @@ export default function Footer() {
 
         <div className="border-t border-navy-800 mt-8 pt-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-sm">
           <p>&copy; {new Date().getFullYear()} GoFlyTexas. All rights reserved.</p>
+          <p className="flex gap-4 text-xs">
+            <Link href="/privacy" className="hover:text-white transition-colors">Privacy Policy</Link>
+            <Link href="/terms" className="hover:text-white transition-colors">Terms of Service</Link>
+          </p>
           <Link
             href="/login"
             className="text-xs text-navy-500 hover:text-white transition-colors"
