@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { getSessionFromCookies } from '@/lib/auth';
 import type { MediaItem } from '@/lib/db/schema';
-import { formatBytes, formatDuration, parseFilter, type MediaFilter } from '@/lib/media/rules';
+import { formatBytes, formatDuration, parseFilter, postState, postStateWords, type MediaFilter } from '@/lib/media/rules';
 import { mediaStorage } from '@/lib/media/storage';
 import { listMedia, mediaTotals } from '@/lib/media/store';
 import { MediaUploader } from './MediaUploader';
@@ -13,8 +13,19 @@ function addedOn(d: Date): string {
   return d.toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' });
 }
 
-function Tile({ item, canEdit, canDelete }: { item: MediaItem; canEdit: boolean; canDelete: boolean }) {
+function Tile({
+  item,
+  canEdit,
+  canSignOff,
+  canDelete,
+}: {
+  item: MediaItem;
+  canEdit: boolean;
+  canSignOff: boolean;
+  canDelete: boolean;
+}) {
   const file = `/admin/media/file/${item.id}`;
+  const state = postState(item);
   const hasPicture = Boolean(item.thumbKey) || item.kind === 'photo';
   const duration = formatDuration(item.durationSec);
   return (
@@ -38,9 +49,17 @@ function Tile({ item, canEdit, canDelete }: { item: MediaItem; canEdit: boolean;
             Video{duration ? ` · ${duration}` : ''}
           </span>
         )}
-        {item.clearedToPost && (
+        {state === 'ok' && (
           <span className="absolute top-1.5 right-1.5 text-[11px] bg-emerald-600 text-white rounded px-1.5 py-0.5">
             OK to post
+          </span>
+        )}
+        {state === 'waiting' && (
+          <span
+            className="absolute top-1.5 right-1.5 text-[11px] bg-amber-500 text-white rounded px-1.5 py-0.5"
+            data-testid="media-waiting"
+          >
+            Waiting for sign-off
           </span>
         )}
       </a>
@@ -52,6 +71,9 @@ function Tile({ item, canEdit, canDelete }: { item: MediaItem; canEdit: boolean;
         <details className="mt-auto text-xs">
           <summary className="cursor-pointer text-sky-700 hover:underline select-none">Details</summary>
           <div className="mt-2 space-y-2">
+            <p className="text-slate-600" data-testid="media-post-state">
+              {postStateWords(item)}
+            </p>
             {canEdit && (
               <form action={saveMediaAction} className="space-y-1.5">
                 <input type="hidden" name="id" value={item.id} />
@@ -64,9 +86,20 @@ function Tile({ item, canEdit, canDelete }: { item: MediaItem; canEdit: boolean;
                   placeholder="Who or what is in this?"
                   className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm"
                 />
-                <label className="flex items-center gap-1.5 text-slate-700">
-                  <input type="checkbox" name="cleared" defaultChecked={item.clearedToPost} /> OK to post publicly
-                </label>
+                {state !== 'ok' && (
+                  <label className="flex items-center gap-1.5 text-slate-700">
+                    <input type="hidden" name="has_wants" value="1" />
+                    <input type="checkbox" name="wants" defaultChecked={state === 'waiting'} data-testid="media-wants" /> We
+                    want to post this
+                  </label>
+                )}
+                {canSignOff && (
+                  <label className="flex items-center gap-1.5 text-slate-700">
+                    <input type="hidden" name="has_cleared" value="1" />
+                    <input type="checkbox" name="cleared" defaultChecked={item.clearedToPost} data-testid="media-sign-off" /> OK
+                    to post publicly (admin sign-off)
+                  </label>
+                )}
                 <button type="submit" className="w-full bg-navy-900 text-white rounded-lg px-2 py-1.5 font-medium">
                   Save
                 </button>
@@ -102,6 +135,7 @@ export default async function MediaPage({ searchParams }: { searchParams: { show
     { key: 'all', label: 'Everything', count: totals.items },
     { key: 'photo', label: 'Photos', count: totals.photos },
     { key: 'video', label: 'Videos', count: totals.videos },
+    { key: 'waiting', label: 'Waiting for sign-off', count: totals.waiting },
     { key: 'cleared', label: 'OK to post', count: totals.cleared },
   ];
 
@@ -111,7 +145,8 @@ export default async function MediaPage({ searchParams }: { searchParams: { show
         <h1 className="text-2xl font-bold">Media</h1>
         <p className="text-sm text-slate-600 mt-1">
           One place for the school&apos;s photos and videos. Drop them here from your phone, say who is in them,
-          and they are ready to use for posts.
+          and tick the ones you want posted. An admin signs each one off as OK to post; after that anyone here
+          can download it and post it.
         </p>
       </div>
 
@@ -120,7 +155,7 @@ export default async function MediaPage({ searchParams }: { searchParams: { show
           Media storage is not set up yet, so nothing can be added.
         </p>
       ) : session ? (
-        <MediaUploader />
+        <MediaUploader canSignOff={session.role === 'admin'} />
       ) : (
         <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
           Sign in with your own login to add media.
@@ -161,6 +196,7 @@ export default async function MediaPage({ searchParams }: { searchParams: { show
                 key={item.id}
                 item={item}
                 canEdit={Boolean(session)}
+                canSignOff={session?.role === 'admin'}
                 canDelete={session?.role === 'admin' || (!!session && item.uploadedBy === session.uid)}
               />
             ))}

@@ -1,7 +1,7 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { mediaItems, type MediaItem } from '../db/schema';
-import type { MediaFilter, MediaKind } from './rules';
+import type { MediaFilter, MediaKind, PostMarks } from './rules';
 
 export type NewMedia = {
   id: string;
@@ -15,10 +15,9 @@ export type NewMedia = {
   height: number | null;
   durationSec: number | null;
   note: string | null;
-  clearedToPost: boolean;
   uploadedBy: string;
   uploadedByName: string;
-};
+} & PostMarks;
 
 /** Recording the same upload twice (a retry) keeps the first row. */
 export async function addMedia(m: NewMedia): Promise<void> {
@@ -36,16 +35,18 @@ export async function listMedia(filter: MediaFilter, limit = 120): Promise<Media
       ? eq(mediaItems.kind, filter)
       : filter === 'cleared'
         ? eq(mediaItems.clearedToPost, true)
-        : undefined;
+        : filter === 'waiting'
+          ? and(eq(mediaItems.clearedToPost, false), isNotNull(mediaItems.postRequestedAt))
+          : undefined;
   return db
     .select()
     .from(mediaItems)
-    .where(where ? and(where) : undefined)
+    .where(where)
     .orderBy(desc(mediaItems.createdAt))
     .limit(limit);
 }
 
-export type MediaTotals = { items: number; photos: number; videos: number; cleared: number; bytes: number };
+export type MediaTotals = { items: number; photos: number; videos: number; waiting: number; cleared: number; bytes: number };
 
 export async function mediaTotals(): Promise<MediaTotals> {
   const [row] = await db
@@ -53,6 +54,7 @@ export async function mediaTotals(): Promise<MediaTotals> {
       items: sql<number>`count(*)::int`,
       photos: sql<number>`count(*) filter (where ${mediaItems.kind} = 'photo')::int`,
       videos: sql<number>`count(*) filter (where ${mediaItems.kind} = 'video')::int`,
+      waiting: sql<number>`count(*) filter (where not ${mediaItems.clearedToPost} and ${mediaItems.postRequestedAt} is not null)::int`,
       cleared: sql<number>`count(*) filter (where ${mediaItems.clearedToPost})::int`,
       bytes: sql<number>`coalesce(sum(${mediaItems.sizeBytes}), 0)::float8`,
     })
@@ -60,7 +62,7 @@ export async function mediaTotals(): Promise<MediaTotals> {
   return row;
 }
 
-export async function updateMedia(id: string, patch: { note?: string | null; clearedToPost?: boolean }): Promise<void> {
+export async function updateMedia(id: string, patch: { note?: string | null } & Partial<PostMarks>): Promise<void> {
   await db
     .update(mediaItems)
     .set({ ...patch, updatedAt: new Date() })
