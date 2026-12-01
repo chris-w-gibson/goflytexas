@@ -2,7 +2,6 @@
 
 import { revalidatePath } from 'next/cache';
 import { desc, eq } from 'drizzle-orm';
-import { z } from 'zod';
 import { db } from '@/lib/db';
 import { passwordResetTokens, users } from '@/lib/db/schema';
 import {
@@ -16,6 +15,7 @@ import {
 import { sendPasswordResetEmail, sendUserInvite } from '@/lib/email';
 import { redirect } from 'next/navigation';
 import { checkCell } from '@/lib/userPhone';
+import { checkInvite } from '@/lib/userInvite';
 import { tooSoon } from '@/lib/passwordResetNotice';
 import { reservedNumbers } from '@/lib/voice/twilio';
 
@@ -27,12 +27,6 @@ async function requireAdmin() {
   return session;
 }
 
-const inviteSchema = z.object({
-  name: z.string().trim().min(1, 'Name is required').max(120),
-  email: z.string().trim().email('Invalid email').max(200),
-  role: z.enum(['admin', 'staff']),
-});
-
 export type InviteState = { error?: string; success?: string };
 
 export async function inviteUserAction(
@@ -41,27 +35,31 @@ export async function inviteUserAction(
 ): Promise<InviteState> {
   await requireAdmin();
 
-  const parsed = inviteSchema.safeParse({
-    name: formData.get('name'),
-    email: formData.get('email'),
-    role: formData.get('role'),
-  });
-  if (!parsed.success) {
-    return { error: parsed.error.issues.map((i) => i.message).join(', ') };
-  }
+  const check = checkInvite(
+    {
+      name: formData.get('name'),
+      email: formData.get('email'),
+      role: formData.get('role'),
+      phone: formData.get('phone'),
+    },
+    reservedNumbers(),
+  );
+  if (!check.ok) return { error: check.error };
+  const invite = check.invite;
 
-  const existing = await getUserByEmail(parsed.data.email);
+  const existing = await getUserByEmail(invite.email);
   if (existing) {
     return { error: 'A user with that email already exists.' };
   }
 
   const tempPassword = generateRandomToken(9); // 12-char urlsafe temp password
   const user = await createUser({
-    email: parsed.data.email,
-    name: parsed.data.name,
+    email: invite.email,
+    name: invite.name,
     password: tempPassword,
-    role: parsed.data.role,
+    role: invite.role,
     mustChangePassword: true,
+    phone: invite.phone,
   });
 
   try {

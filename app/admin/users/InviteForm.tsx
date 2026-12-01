@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { inviteUserAction, type InviteState } from './actions';
 
@@ -22,22 +22,23 @@ function SubmitButton() {
 export function InviteForm() {
   const [state, formAction] = useFormState(inviteUserAction, initialState);
   const formRef = useRef<HTMLFormElement>(null);
+  // Cleared only once the invite went out: a refused cell or email keeps what was typed.
+  useEffect(() => {
+    if (state.success) formRef.current?.reset();
+  }, [state]);
 
   return (
     <form
       ref={formRef}
-      action={async (formData) => {
-        await formAction(formData);
-        formRef.current?.reset();
-      }}
+      action={formAction}
       className="bg-white border border-slate-200 rounded-xl p-4 space-y-3"
     >
       <h2 className="font-semibold text-navy-900">Invite a user</h2>
       <p className="text-sm text-slate-600">
         They get an email with a temporary password and must set their own on first
-        login.
+        login. The cell is optional and can be added or changed on their row below.
       </p>
-      <div className="grid md:grid-cols-3 gap-3">
+      <div className="grid md:grid-cols-4 gap-3">
         <input
           type="text"
           name="name"
@@ -52,6 +53,14 @@ export function InviteForm() {
           required
           maxLength={200}
           placeholder="Email"
+          className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+        />
+        <input
+          type="tel"
+          name="phone"
+          maxLength={30}
+          placeholder="Cell (optional)"
+          aria-label="Cell (optional)"
           className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
         />
         <select
