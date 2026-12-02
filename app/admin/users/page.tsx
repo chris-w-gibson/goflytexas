@@ -4,7 +4,8 @@ import { users } from '@/lib/db/schema';
 import { getSessionFromCookies } from '@/lib/auth';
 import { InviteForm } from './InviteForm';
 import { ResetButton } from './ResetButton';
-import { saveUserCellAction, sendPasswordResetAction, toggleUserDisabledAction } from './actions';
+import { CellBox } from './CellBox';
+import { sendPasswordResetAction, toggleUserDisabledAction } from './actions';
 import { formatPhoneDisplay } from '@/lib/voice/phone';
 import { centralDay } from '@/lib/centralTime';
 import { parseOutcome, resetNotice } from '@/lib/passwordResetNotice';
@@ -14,7 +15,7 @@ export const dynamic = 'force-dynamic';
 export default async function UsersPage({
   searchParams,
 }: {
-  searchParams: { cell?: string; why?: string; reset?: string; outcome?: string };
+  searchParams: { reset?: string; outcome?: string };
 }) {
   const session = await getSessionFromCookies();
   const allUsers = await db.select().from(users).orderBy(asc(users.createdAt));
@@ -36,7 +37,7 @@ export default async function UsersPage({
         </p>
         <p className="text-sm text-slate-600 mt-1">
           A cell is kept for texting a person that a lead is waiting and for ringing them through. Neither is
-          switched on yet.
+          switched on yet. A cell saves when you leave its box.
         </p>
         <p className="text-sm text-slate-600 mt-1">
           A call to the school line from a cell saved here is marked as a test on Calls: it makes no lead and
@@ -66,27 +67,7 @@ export default async function UsersPage({
                     : ' · never logged in'}
                 </p>
               </div>
-              <form action={saveUserCellAction} className="flex items-center gap-2" data-testid="user-cell">
-                <input type="hidden" name="id" value={u.id} />
-                <input
-                  // Remounts on a save, so the box shows the number as it was stored.
-                  key={u.phone ?? 'none'}
-                  type="tel"
-                  name="phone"
-                  defaultValue={formatPhoneDisplay(u.phone) ?? ''}
-                  placeholder="Cell"
-                  aria-label={`Cell for ${u.name}`}
-                  className="w-36 border border-slate-300 rounded-lg px-2 py-1 text-sm"
-                />
-                <button type="submit" className="text-xs border border-slate-300 rounded-lg px-2 py-1 hover:bg-slate-50">
-                  Save cell
-                </button>
-                {searchParams.cell === u.id && searchParams.why && (
-                  <span role="alert" className="text-xs text-red-600">
-                    {searchParams.why}
-                  </span>
-                )}
-              </form>
+              <CellBox userId={u.id} name={u.name} saved={formatPhoneDisplay(u.phone) ?? ''} />
               <div className="flex items-center gap-2">
                 <span
                   className={`text-xs px-2 py-1 rounded-full ${

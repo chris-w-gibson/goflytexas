@@ -108,21 +108,87 @@ export function everyoneComingUp(
 }
 
 /**
- * Who gets a lead when the people in `skip` were rung for it and did not pick
- * up (Jim 2026-11-27: "it skips them if they didn't answer the phone and it
- * just goes to the next person. So that means the third person is getting a
- * lead now"). When skipping leaves nobody, the usual next person gets it: a
- * lead always goes to someone.
+ * Turns used out of order (Jim 2026-12-01). A caller asked for a person, the
+ * one whose turn it was did not pick up and somebody further down took the
+ * call: "The original person who was up in rotation should remain the next up
+ * because they got skipped and the following one up who got the call should be
+ * skipped on the list." So the list does not move, and the person who took the
+ * call owes one turn: `owed` holds their id once per turn owed. When the walk
+ * reaches them that turn is spent and the next person gets the lead.
+ *
+ * Returns who gets the next lead and the debts that are left. Someone who is
+ * off today keeps their debt for the day they are back.
  */
-export function nextUpSkipping(
+export function nextUpOwing(
   people: RotationPerson[],
   pointer: Pointer,
   day: string,
   daysOff: DayOff[],
-  skip: ReadonlySet<string>,
-): RotationPerson | null {
+  owed: readonly string[],
+): { person: RotationPerson | null; owed: string[] } {
   const order = everyoneComingUp(people, pointer, day, daysOff);
-  return order.find((p) => !skip.has(p.id)) ?? order[0] ?? null;
+  const left = [...owed];
+  for (const person of order) {
+    const at = left.indexOf(person.id);
+    if (at < 0) return { person, owed: left };
+    left.splice(at, 1);
+  }
+  // Everyone working today had a turn to give back: the debts are settled and the list carries on.
+  return { person: order[0] ?? null, owed: left };
+}
+
+/** The next `count` people to get a lead, with the turns owed taken into account. */
+export function comingUpOwing(
+  people: RotationPerson[],
+  pointer: Pointer,
+  day: string,
+  daysOff: DayOff[],
+  owed: readonly string[],
+  count: number,
+): RotationPerson[] {
+  const out: RotationPerson[] = [];
+  let at = pointer;
+  let left = [...owed];
+  while (out.length < count) {
+    const next = nextUpOwing(people, at, day, daysOff, left);
+    if (!next.person) break;
+    out.push(next.person);
+    at = pointerAfter(next.person);
+    left = next.owed;
+  }
+  return out;
+}
+
+/**
+ * The rotation after `takerId` took a caller who asked for a person. If it was
+ * their turn, that was their turn: the list moves on from them. If it was not,
+ * the list stays where it is and they owe a turn.
+ */
+export function afterTakenCall(
+  people: RotationPerson[],
+  pointer: Pointer,
+  day: string,
+  daysOff: DayOff[],
+  owed: readonly string[],
+  takerId: string,
+): { pointer: Pointer; owed: string[] } {
+  const taker = people.find((p) => p.id === takerId);
+  if (!taker) return { pointer, owed: [...owed] };
+  const next = nextUpOwing(people, pointer, day, daysOff, owed);
+  if (next.person?.id === takerId) return { pointer: pointerAfter(taker), owed: next.owed };
+  return { pointer, owed: [...owed, takerId] };
+}
+
+/** "Jim Lewis is passed over once" for the On call page; empty when nobody owes a turn. */
+export function owedWords(people: { id: string; name: string }[], owed: readonly string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const id of owed) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return people
+    .filter((p) => counts.has(p.id))
+    .map((p) => {
+      const n = counts.get(p.id)!;
+      return `${p.name} took a call that was not their turn and is passed over ${n === 1 ? 'once' : `${n} times`}.`;
+    });
 }
 
 /** The pointer after `person` has been given a lead. */

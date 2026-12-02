@@ -6,8 +6,9 @@ import { escapeXml, isBusinessHours, routeUrl, safeQuery, say, twiml, type Env }
  * assistant answers every call; when the caller asks for a person, the next
  * person on the lead rotation is rung on their cell while the assistant keeps
  * talking. About twelve seconds each, two people at most ("two's enough"),
- * and the person presses 1 to take the call. Somebody who does not pick up is
- * skipped: no make-up turn.
+ * and the person presses 1 to take the call. Since 2026-12-01 somebody who
+ * does not pick up keeps their turn, and whoever takes a call out of turn is
+ * passed over once (`lib/rotation.ts`, `afterTakenCall`).
  *
  * Pure rules, wording and TwiML. No DB, no network, no Next.js.
  */
@@ -22,8 +23,42 @@ export function ringThroughMode(env: Env = process.env): RingThroughMode {
   return MODES.includes(v) ? v : 'off';
 }
 
+/**
+ * The hours in which nobody's cell is rung, whatever the mode (Jim 2026-12-01:
+ * "kill call transfers from AI between the hours of 9:00 PM and 7:00 AM").
+ */
+export const DEFAULT_QUIET_HOURS = '21:00-07:00';
+
+const WINDOW = /^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/;
+
+/**
+ * The quiet window in force, or null when it is switched off
+ * (`VOICE_RING_THROUGH_QUIET=off`). A value that is not a window falls back to
+ * the default: a typo must never open the night.
+ */
+export function quietWindow(env: Env = process.env): string | null {
+  const v = (env.VOICE_RING_THROUGH_QUIET ?? '').trim().toLowerCase();
+  if (v === 'off') return null;
+  return WINDOW.test(v) ? v : DEFAULT_QUIET_HOURS;
+}
+
+/** Is it inside the quiet window right now (Central, like the business hours)? */
+export function ringThroughQuiet(now: Date, env: Env = process.env): boolean {
+  const window = quietWindow(env);
+  return window !== null && isBusinessHours(now, env.VOICE_TZ ?? 'America/Chicago', window);
+}
+
+/** "9 PM and 7 AM" from "21:00-07:00": how the assistant and the On call page say the window. */
+export function quietWords(window: string): string {
+  const m = WINDOW.exec(window.trim()) ?? WINDOW.exec(DEFAULT_QUIET_HOURS)!;
+  const clock = (hour: number, minute: string) =>
+    `${hour % 12 === 0 ? 12 : hour % 12}${minute === '00' ? '' : `:${minute}`} ${hour % 24 < 12 ? 'AM' : 'PM'}`;
+  return `${clock(Number(m[1]), m[2])} and ${clock(Number(m[3]), m[4])}`;
+}
+
 /** May a person be rung at this moment? */
 export function ringThroughOpen(mode: RingThroughMode, now: Date, env: Env = process.env): boolean {
+  if (mode === 'off' || ringThroughQuiet(now, env)) return false;
   if (mode === 'always') return true;
   if (mode !== 'business_hours') return false;
   return isBusinessHours(now, env.VOICE_TZ ?? 'America/Chicago', env.VOICE_BUSINESS_HOURS ?? '08:00-17:00');
@@ -175,6 +210,8 @@ export function ringThroughPageWords(i: {
   plan: RingPerson[];
   noCell: string[];
   seconds: number;
+  /** The quiet window in force ("21:00-07:00"), or null when there is none. */
+  quiet?: string | null;
 }): string[] {
   if (i.mode === 'off') {
     return ['Ringing a person through is switched off: a caller who asks for a person is offered a callback.'];
@@ -187,10 +224,17 @@ export function ringThroughPageWords(i: {
   } else {
     const who = i.plan.map((p) => p.name).join(', then ');
     lines.push(
-      `A caller who asks for a person: the assistant rings ${who} (${i.seconds} seconds each) and keeps talking meanwhile. Press 1 to take the call. Someone who does not pick up is skipped.`,
+      `A caller who asks for a person: the assistant rings ${who} (${i.seconds} seconds each) and keeps talking meanwhile. Press 1 to take the call. Someone who does not pick up keeps their turn; whoever takes a call that was not their turn is passed over when their own turn comes.`,
     );
   }
-  if (i.plan.length > 0 && !i.open) lines.push('Outside business hours nobody is rung; the assistant offers a callback.');
+  if (i.plan.length > 0 && !i.open && i.mode === 'business_hours') {
+    lines.push('Outside business hours nobody is rung; the assistant offers a callback.');
+  }
+  if (i.quiet) {
+    lines.push(
+      `Between ${quietWords(i.quiet)} nobody is rung on any day: the assistant says no one is available to take a call and that a message is being sent to the team.`,
+    );
+  }
   if (i.noCell.length > 0) lines.push(`No cell saved, so cannot be rung: ${i.noCell.join(', ')}.`);
   return lines;
 }
@@ -228,6 +272,8 @@ export const NOBODY_LINE =
 export type RingNoteView =
   | { kind: 'available' }
   | { kind: 'unavailable' }
+  /** Inside the quiet window; `between` is `quietWords` of it. */
+  | { kind: 'quiet'; between: string }
   | { kind: 'state'; state: RingThroughState };
 
 /** Volatile per-turn note for the assistant; rides on the last user message like the call details. */
@@ -237,6 +283,9 @@ export function ringThroughNote(view: RingNoteView): string {
   }
   if (view.kind === 'unavailable') {
     return '[Reaching a person is not possible right now: do not use reach_team. If they ask for a person, flag a priority callback as usual.]';
+  }
+  if (view.kind === 'quiet') {
+    return `[Nobody on the team takes calls between ${view.between}, and it is inside those hours now: do not use reach_team. If the caller asks for a person, tell them once, in one short sentence, that no one is available to take a call at this hour and that a message is being sent to the team to call them back. Then flag a priority callback as usual. Do not promise a time.]`;
   }
   const s = view.state;
   if (s.state === 'ringing') {

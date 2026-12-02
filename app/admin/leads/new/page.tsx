@@ -1,5 +1,6 @@
 import { createManualLeadAction } from '@/app/admin/actions';
 import { FLIGHT_INTERESTS } from '@/lib/constants';
+import { PhoneInput } from '@/components/PhoneInput';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +16,18 @@ export default function NewLeadPage() {
       <form action={createManualLeadAction} className="space-y-4 bg-white rounded-lg border border-slate-200 p-6">
         <Field label="Full name *" name="name" required />
         <Field label="Email *" name="email" type="email" required />
-        <Field label="Phone" name="phone" type="tel" pattern="\d{3}-\d{3}-\d{4}" placeholder="940-905-3090" hint="Format: XXX-XXX-XXXX" />
+        <div>
+          <label htmlFor="phone" className="block text-sm font-medium mb-1">Phone</label>
+          <PhoneInput
+            id="phone"
+            name="phone"
+            pattern="\d{3}-\d{3}-\d{4}"
+            placeholder="940-905-3090"
+            title="Ten digits. The dashes are added for you."
+            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+          />
+          <p className="mt-1 text-xs text-slate-500">Ten digits. The dashes are added for you.</p>
+        </div>
 
         <div>
           <label htmlFor="flightInterest" className="block text-sm font-medium mb-1">Interested in</label>

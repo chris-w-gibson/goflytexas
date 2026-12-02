@@ -15,6 +15,7 @@ export const callExtractionSchema = z.object({
   preferredTime: z.string().max(120).nullable(),
   spam: z.boolean(),
   spamReason: z.string().max(200).nullable(),
+  noCallback: z.boolean(),
 });
 
 /** Human-answered calls also capture what was promised / agreed. */
@@ -37,6 +38,7 @@ Rules:
 ${INTEREST_RULE}
 - preferredTime: a day or time the caller offered on their own for flying, visiting or being called, in their words, e.g. "Tuesday after 3pm"; null if none. The assistant never asks for one and never promises one.
 - spam: true for robocalls, recorded messages, sales pitches to the business, wrong numbers, pranks or abuse, or calls where the caller never expressed any interest in flying or the school. Give spamReason in a few words; otherwise null.
+- noCallback: true ONLY when the caller said in their own words that they do not want a call back or any follow-up (for example "no need to call me", "I just wanted to know the price", "I'll call you if I'm interested"). False when they asked for a call, agreed to one, left it open, or it never came up. When in doubt, false.
 - Do not invent anything that is not in the transcript.`;
 
 export function humanExtractionSystem(staffName: string): string {
@@ -50,6 +52,7 @@ Rules:
 - callbackPhone: ONLY if the caller stated a number different from the caller ID shown to you. Digits only. Otherwise null.
 ${INTEREST_RULE} Current students and renters are not "other": pick what the call was about.
 - preferredTime: when the caller wants to fly, visit, or be called, in their words; null if none.
+- noCallback: always false on a call a person answered.
 - spam: true only for robocalls, vendors or recruiters pitching the business, wrong numbers, pranks or abuse. A short, awkward or unfinished call with a real prospect is NOT spam. Give spamReason in a few words; otherwise null.
 - Do not invent anything that is not in the transcript.`;
 }
@@ -75,6 +78,7 @@ function clean(input: CallExtraction, callerId: string | null): CallExtraction {
     spamReason: input.spam ? input.spamReason?.trim() || 'flagged' : null,
     ...(input.followUps !== undefined ? { followUps } : {}),
     ...(input.booking !== undefined ? { booking: input.booking?.trim() || null } : {}),
+    ...(input.noCallback !== undefined ? { noCallback: input.noCallback === true } : {}),
   };
 }
 

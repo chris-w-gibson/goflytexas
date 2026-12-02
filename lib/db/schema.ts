@@ -63,6 +63,9 @@ export const leads = pgTable('leads', {
   // 0011: who the lead went to (the rotation, a hand-over, or whoever typed
   // it in). Null = nobody; the shared inbox has it.
   ownerId: uuid('owner_id').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+  // 0017 (Jim 2026-12-01): the caller got their answers from the assistant and
+  // said they do not want a call back. Handed out on its own rotation.
+  soft: boolean('soft').notNull().default(false),
   assignedAt: timestamp('assigned_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -276,6 +279,12 @@ export const rotationState = pgTable('rotation_state', {
   id: integer('id').primaryKey().default(1),
   lastUserId: uuid('last_user_id').references(() => users.id, { onDelete: 'set null' }),
   lastPosition: integer('last_position'),
+  // 0017 (Jim 2026-12-01): a user id once per turn owed, for someone who took
+  // a caller when it was not their turn. Spent when the list reaches them.
+  owedSkips: jsonb('owed_skips').$type<string[]>().notNull().default([]),
+  // 0017: where the soft-lead rotation stands. Same people, its own place in the list.
+  softLastUserId: uuid('soft_last_user_id').references(() => users.id, { onDelete: 'set null' }),
+  softLastPosition: integer('soft_last_position'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 

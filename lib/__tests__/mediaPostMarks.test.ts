@@ -1,112 +1,74 @@
 import { describe, expect, it } from 'vitest';
-import {
-  NO_POST_MARKS,
-  nextPostMarks,
-  parseFilter,
-  postAskFromForm,
-  postState,
-  postStateWords,
-  type PostMarks,
-} from '../media/rules';
+import { NO_POST_MARKS, parseFilter, readyFromForm, readyMarks, readyWords, type PostMarks } from '../media/rules';
 
-// Jim 2026-11-27: whoever adds something says "we want to post this", an admin
-// signs it off, and after that someone who is not an admin can post it.
+// Jim 2026-12-01, with a picture of the "OK to post publicly" tick: "any media
+// placed in here is for use in social media so I would like to remove this",
+// then "get that made ready checkbox added and have it per each line".
 
-const T1 = new Date('2026-11-28T15:00:00Z');
-const T2 = new Date('2026-11-29T15:00:00Z');
-const STAFF = { role: 'staff' as const, name: 'Lindsey' };
-const ADMIN = { role: 'admin' as const, name: 'Mark King' };
-
+const T1 = new Date('2026-11-29T15:00:00Z');
+const T2 = new Date('2026-12-02T15:00:00Z');
 const form = (fields: Record<string, string>) => (name: string) => fields[name] ?? null;
 
-const waiting: PostMarks = { ...NO_POST_MARKS, postRequestedAt: T1, postRequestedByName: 'Lindsey' };
-const signed: PostMarks = { ...waiting, clearedToPost: true, clearedAt: T2, clearedByName: 'Mark King' };
+const ready: PostMarks = { ...NO_POST_MARKS, clearedToPost: true, clearedAt: T1, clearedByName: 'Mark King' };
+const asked: PostMarks = { ...NO_POST_MARKS, postRequestedAt: T1, postRequestedByName: 'Lindsey' };
 
-describe('postState', () => {
-  it('reads nothing, waiting and OK', () => {
-    expect([postState(NO_POST_MARKS), postState(waiting), postState(signed)]).toEqual(['none', 'waiting', 'ok']);
+describe('readyMarks', () => {
+  it('anyone ticks an item ready, and the mark keeps who and when', () => {
+    expect(readyMarks(NO_POST_MARKS, 'Lindsey', true, T2)).toEqual({
+      ...NO_POST_MARKS,
+      clearedToPost: true,
+      clearedAt: T2,
+      clearedByName: 'Lindsey',
+    });
   });
 
-  it('an item ticked before the sign-off existed is still OK', () => {
-    expect(postState({ clearedToPost: true, postRequestedAt: null })).toBe('ok');
-  });
-});
-
-describe('postAskFromForm', () => {
-  it('reads a tick only when the box was on the form', () => {
-    expect(postAskFromForm(form({}), 'staff')).toEqual({});
-    expect(postAskFromForm(form({ has_wants: '1' }), 'staff')).toEqual({ wants: false });
-    expect(postAskFromForm(form({ has_wants: '1', wants: 'on' }), 'staff')).toEqual({ wants: true });
+  it('taking the tick off clears it', () => {
+    expect(readyMarks(ready, 'Lindsey', false, T2)).toEqual(NO_POST_MARKS);
   });
 
-  it('never reads the sign-off from someone who is not an admin', () => {
-    expect(postAskFromForm(form({ has_cleared: '1', cleared: 'on' }), 'staff')).toEqual({});
-    expect(postAskFromForm(form({ has_cleared: '1', cleared: 'on' }), 'admin')).toEqual({ cleared: true });
-  });
-});
-
-describe('nextPostMarks', () => {
-  it('staff marks an item to post, with their name and the time', () => {
-    expect(nextPostMarks(NO_POST_MARKS, STAFF, { wants: true }, T1)).toEqual(waiting);
+  it('a save that does not change the tick keeps who set it', () => {
+    expect([readyMarks(ready, 'Lindsey', true, T2), readyMarks(NO_POST_MARKS, 'Lindsey', false, T2)]).toEqual([
+      ready,
+      NO_POST_MARKS,
+    ]);
   });
 
-  it('staff cannot sign off, even when the request says so', () => {
-    const out = nextPostMarks(NO_POST_MARKS, STAFF, { wants: true, cleared: true }, T1);
-    expect(out.clearedToPost).toBe(false);
-    expect(postState(out)).toBe('waiting');
+  it('a save with no tick on the form changes nothing', () => {
+    expect([readyMarks(ready, 'Lindsey', undefined, T2), readyMarks(asked, 'Lindsey', undefined, T2)]).toEqual([ready, asked]);
   });
 
-  it('an admin signs off a waiting item and the ask stays on record', () => {
-    expect(nextPostMarks(waiting, ADMIN, { wants: true, cleared: true }, T2)).toEqual(signed);
-  });
-
-  it('an admin can sign off an item nobody asked for', () => {
-    const out = nextPostMarks(NO_POST_MARKS, ADMIN, { cleared: true }, T2);
-    expect(out).toEqual({ ...NO_POST_MARKS, clearedToPost: true, clearedAt: T2, clearedByName: 'Mark King' });
-  });
-
-  it('saving a note changes nothing when no box was on the form', () => {
-    expect(nextPostMarks(signed, STAFF, {}, T2)).toEqual(signed);
-    expect(nextPostMarks(waiting, ADMIN, {}, T2)).toEqual(waiting);
-  });
-
-  it('a second save does not move the first name or time', () => {
-    const again = nextPostMarks(waiting, { role: 'staff', name: 'Jim Lewis' }, { wants: true }, T2);
-    expect(again).toEqual(waiting);
-    expect(nextPostMarks(signed, { role: 'admin', name: 'Chris Gibson' }, { cleared: true }, T2)).toEqual(signed);
-  });
-
-  it('the ask can be taken back before it is signed off', () => {
-    expect(nextPostMarks(waiting, STAFF, { wants: false }, T2)).toEqual(NO_POST_MARKS);
-  });
-
-  it('staff cannot take a signed-off item off the OK list', () => {
-    expect(nextPostMarks(signed, STAFF, { wants: false, cleared: false }, T2)).toEqual(signed);
-  });
-
-  it('an admin taking the sign-off back clears the ask too', () => {
-    expect(nextPostMarks(signed, ADMIN, { cleared: false }, T2)).toEqual(NO_POST_MARKS);
-  });
-
-  it('an admin saving a waiting item without the tick leaves it waiting', () => {
-    expect(nextPostMarks(waiting, ADMIN, { wants: true, cleared: false }, T2)).toEqual(waiting);
+  it('an old "we want to post this" is dropped when the item is ticked ready', () => {
+    expect(readyMarks(asked, 'Mark King', true, T2)).toEqual({
+      ...NO_POST_MARKS,
+      clearedToPost: true,
+      clearedAt: T2,
+      clearedByName: 'Mark King',
+    });
   });
 });
 
-describe('postStateWords', () => {
-  it('says where the item stands and who did what', () => {
-    expect(postStateWords(NO_POST_MARKS)).toBe('Not marked for posting.');
-    expect(postStateWords(waiting)).toBe('Lindsey wants this posted. Waiting for an admin to sign it off.');
-    expect(postStateWords(signed)).toBe('OK to post. Signed off by Mark King.');
-  });
-
-  it('an item ticked before names were kept reads plainly', () => {
-    expect(postStateWords({ ...NO_POST_MARKS, clearedToPost: true })).toBe('OK to post.');
+describe('readyFromForm', () => {
+  it('reads a ticked box, an unticked box, and a form without the box', () => {
+    expect([
+      readyFromForm(form({ has_ready: '1', ready: 'on' })),
+      readyFromForm(form({ has_ready: '1' })),
+      readyFromForm(form({ ready: 'on' })),
+    ]).toEqual([true, false, undefined]);
   });
 });
 
-describe('parseFilter', () => {
-  it('reads the waiting list', () => {
-    expect(parseFilter('waiting')).toBe('waiting');
+describe('readyWords', () => {
+  it('says whether it is ready and who marked it', () => {
+    expect([readyWords(ready), readyWords({ clearedToPost: true, clearedByName: null }), readyWords(NO_POST_MARKS)]).toEqual([
+      'Ready to post. Marked by Mark King.',
+      'Ready to post.',
+      'Not marked ready to post.',
+    ]);
+  });
+});
+
+describe('the Ready to post list', () => {
+  it('opens from its link, and an old waiting-for-sign-off link opens everything', () => {
+    expect([parseFilter('cleared'), parseFilter('waiting')]).toEqual(['cleared', 'all']);
   });
 });

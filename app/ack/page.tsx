@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { addLeadNote, getLeadByContactToken, markContactedByToken } from '@/lib/leads';
 import { formatDuration, responseState } from '@/lib/followup';
-import { OUTCOME_OPTIONS, composeOutcomeNote } from '@/lib/outcomes';
+import { FOLLOW_THROUGH, OUTCOME_OPTIONS, composeReachedOutNote } from '@/lib/outcomes';
 import { ownerOf } from '@/lib/rotationStore';
 
 // "I've reached out" from the owner notification email (Jim 2026-08-31):
@@ -25,7 +25,11 @@ async function ackAction(formData: FormData) {
     await addLeadNote({
       leadId: lead.id,
       authorName: author,
-      body: composeOutcomeNote(outcomes, note),
+      body: composeReachedOutNote(
+        outcomes,
+        Object.fromEntries(FOLLOW_THROUGH.map((q) => [q.id, String(formData.get(q.id) ?? '')])),
+        note,
+      ),
     });
   }
   revalidatePath('/admin');
@@ -67,6 +71,14 @@ export default async function AckPage({
           <Link href={`/admin/leads/${lead.id}`} className="underline">admin</Link>.
         </div>
       ) : null}
+      {state.kind === 'responded' ? (
+        <p
+          data-testid="reached-out-mark"
+          className="inline-block mb-3 rounded-lg bg-green-700 text-white border-2 border-blue-700 px-3 py-1.5 text-sm font-semibold"
+        >
+          &#10003; Reached out
+        </p>
+      ) : null}
       <h1 className="text-2xl font-bold mb-1">Reached out to {lead.name}?</h1>
       <p className="text-slate-600 text-sm mb-2">
         {lead.phone ? <span>{lead.phone} · </span> : null}
@@ -101,16 +113,34 @@ export default async function AckPage({
             ))}
           </div>
         </fieldset>
+        <fieldset className="space-y-3">
+          <legend className="text-sm font-semibold mb-1">
+            Where does it stand? <span className="font-normal text-slate-500">(answer what applies)</span>
+          </legend>
+          {FOLLOW_THROUGH.map((q) => (
+            <div key={q.id}>
+              <label htmlFor={`ack-${q.id}`} className="block text-sm text-slate-800 mb-1">
+                {q.ask}
+              </label>
+              <input
+                id={`ack-${q.id}`}
+                name={q.id}
+                maxLength={300}
+                placeholder={q.hint}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+          ))}
+        </fieldset>
         <div>
           <label htmlFor="ack-note" className="block text-sm font-semibold mb-1">
-            Where did it land? <span className="font-normal text-slate-500">(optional)</span>
+            Anything else? <span className="font-normal text-slate-500">(optional)</span>
           </label>
           <textarea
             id="ack-note"
             name="note"
-            rows={3}
+            rows={2}
             maxLength={2000}
-            placeholder="e.g. Booked a discovery flight for Saturday, wants a call back Tuesday…"
             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
           />
         </div>
@@ -130,9 +160,13 @@ export default async function AckPage({
         </div>
         <button
           type="submit"
-          className="bg-green-700 text-white px-5 py-3 rounded-lg font-semibold hover:bg-green-800 w-full"
+          className={
+            state.kind === 'responded'
+              ? 'bg-green-700 text-white border-2 border-blue-700 px-5 py-3 rounded-lg font-semibold hover:bg-green-800 w-full'
+              : 'bg-white text-blue-700 border-2 border-blue-700 px-5 py-3 rounded-lg font-semibold hover:bg-blue-50 w-full'
+          }
         >
-          Save — I&rsquo;ve reached out
+          {state.kind === 'responded' ? 'Save another note' : <>Save — I&rsquo;ve reached out</>}
         </button>
       </form>
       <p className="text-slate-500 text-xs mt-3">

@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createLead, findRecentLeadByEmail, recordEmailEvent } from '@/lib/leads';
 import { leadInputSchema } from '@/lib/validation';
 import { sendAdminNotification, sendAutoReply } from '@/lib/email';
+import { textLeadOwner } from '@/lib/leadText';
 import { handOutLeadSafely } from '@/lib/rotationStore';
 
 export const runtime = 'nodejs';
@@ -109,7 +110,11 @@ export async function POST(req: NextRequest) {
     // The lead goes to the next person in the rotation (Jim 2026-11-22); the
     // alert is theirs alone.
     handOutLeadSafely(lead.id)
-      .then((owner) => sendAdminNotification(lead, { owner }))
+      .then(async (owner) => {
+        await sendAdminNotification(lead, { owner });
+        // A plain "you have a lead in your email" text to that person (off unless LEAD_TEXT=on).
+        void textLeadOwner(owner?.id);
+      })
       .then(() => recordEmailEvent({ leadId: lead.id, kind: 'admin_notify' }))
       .catch((err) =>
         recordEmailEvent({

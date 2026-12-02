@@ -67,6 +67,13 @@ export default async function LeadDetailPage({
       <div>
         <Link href="/admin/leads" className="text-sky-700 hover:underline text-sm">← Back to leads</Link>
         <h1 className="text-2xl font-bold mt-2">{lead.name}</h1>
+        {lead.soft && (
+          <p className="mt-1 text-sm text-slate-600" data-testid="lead-soft">
+            <span className="inline-block text-xs bg-slate-200 text-slate-700 rounded px-1.5 py-0.5 mr-1.5">Soft lead</span>
+            They got their answers from the phone assistant and asked not to be called back. It did not use anyone&apos;s
+            turn for a regular lead.
+          </p>
+        )}
         <p className="text-slate-500 text-sm">
           Added {centralDateTime(lead.createdAt)} via {lead.source}
         </p>

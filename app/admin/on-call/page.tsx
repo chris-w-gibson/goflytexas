@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { getSessionFromCookies } from '@/lib/auth';
 import {
-  comingUp,
+  comingUpOwing,
   comingUpWords,
+  owedWords,
   dayOffWords,
   inOrder,
   isOff,
@@ -14,6 +15,7 @@ import { loadRotation, recentHandOuts, ringCandidates, rotationDay } from '@/lib
 import {
   chooseRingPlan,
   ringThroughMode,
+  quietWindow,
   ringThroughOpen,
   ringThroughPageWords,
   ringThroughTimeoutSec,
@@ -212,10 +214,12 @@ export default async function OnCallPage() {
     plan: chooseRingPlan(candidates, { reserved: reservedNumbers(), caller: null }),
     noCell: candidates.filter((c) => !c.phone).map((c) => c.name),
     seconds: ringThroughTimeoutSec(),
+    quiet: quietWindow(),
   });
   const people = inOrder(rotation.people);
   const working = people.filter((p) => !isOff(p.id, today, rotation.daysOff));
-  const upNext = comingUp(people, rotation.pointer, today, rotation.daysOff, Math.min(3, working.length));
+  const upNext = comingUpOwing(people, rotation.pointer, today, rotation.daysOff, rotation.owed, Math.min(3, working.length));
+  const passedOver = owedWords(people, rotation.owed);
   const next = upNext[0] ?? null;
   const canEdit = Boolean(session);
   const isAdmin = session?.role === 'admin';
@@ -244,6 +248,11 @@ export default async function OnCallPage() {
             <>Everyone in the rotation is off today, so leads go to the shared inbox.</>
           )}
         </p>
+        {passedOver.map((line) => (
+          <p key={line} className="text-sm text-slate-600" data-testid="rotation-passed-over">
+            {line}
+          </p>
+        ))}
         <FlowStrip next={next} />
         <div className="text-sm text-slate-600 space-y-1 border-t border-slate-100 pt-3" data-testid="ring-through-status">
           {ringWords.map((line) => (

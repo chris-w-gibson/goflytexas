@@ -3,10 +3,11 @@ import { db } from './db';
 import { leadNotes, leads, rotationDaysOff, rotationState, users, type Lead } from './db/schema';
 import {
   AI_NOTE_AUTHOR,
+  afterTakenCall,
   everyoneComingUp,
   moved,
   nextUp,
-  nextUpSkipping,
+  nextUpOwing,
   orderForNewcomer,
   pointerAfter,
   type DayOff,
@@ -47,9 +48,17 @@ async function daysOffFrom(reader: Reader, day: string): Promise<DayOff[]> {
     .orderBy(asc(rotationDaysOff.startDay));
 }
 
-async function pointerOf(reader: Reader): Promise<Pointer> {
+/** Where the list stands: who got the last lead, and the turns owed by people who took a call out of turn. */
+async function stateOf(reader: Reader): Promise<{ pointer: Pointer; owed: string[] }> {
   const [row] = await reader.select().from(rotationState).where(eq(rotationState.id, 1)).limit(1);
-  return { userId: row?.lastUserId ?? null, position: row?.lastPosition ?? null };
+  return {
+    pointer: { userId: row?.lastUserId ?? null, position: row?.lastPosition ?? null },
+    owed: Array.isArray(row?.owedSkips) ? row.owedSkips.filter((id): id is string => typeof id === 'string') : [],
+  };
+}
+
+async function pointerOf(reader: Reader): Promise<Pointer> {
+  return (await stateOf(reader)).pointer;
 }
 
 export type RotationView = {
@@ -57,23 +66,25 @@ export type RotationView = {
   /** Days off that are running or still to come. */
   daysOff: DayOff[];
   pointer: Pointer;
+  /** A user id once per turn owed (a call taken out of turn). */
+  owed: string[];
   /** People with a login who are not in the rotation. */
   others: { id: string; name: string; email: string }[];
 };
 
 /** Everything the On call page shows. */
 export async function loadRotation(day: string): Promise<RotationView> {
-  const [people, daysOff, pointer, others] = await Promise.all([
+  const [people, daysOff, { pointer, owed }, others] = await Promise.all([
     peopleIn(db),
     daysOffFrom(db, day),
-    pointerOf(db),
+    stateOf(db),
     db
       .select({ id: users.id, name: users.name, email: users.email })
       .from(users)
       .where(and(eq(users.inRotation, false), eq(users.disabled, false)))
       .orderBy(asc(users.name)),
   ]);
-  return { people, daysOff, pointer, others };
+  return { people, daysOff, pointer, owed, others };
 }
 
 /**
@@ -82,42 +93,71 @@ export async function loadRotation(day: string): Promise<RotationView> {
  * arrive together go to two different people. Null = nobody could take it
  * (empty list, or everyone off today): the lead stays with the shared inbox.
  */
-export async function handOutLead(
-  leadId: string,
-  now: Date = new Date(),
-  opts?: { skip?: string[] },
-): Promise<LeadOwner | null> {
+export async function handOutLead(leadId: string, now: Date = new Date()): Promise<LeadOwner | null> {
   const day = rotationDay(now);
   return db.transaction(async (tx) => {
     await tx.insert(rotationState).values({ id: 1 }).onConflictDoNothing();
     await tx.execute(sql`select id from rotation_state where id = 1 for update`);
-    const [people, daysOff, pointer] = await Promise.all([peopleIn(tx), daysOffFrom(tx, day), pointerOf(tx)]);
-    // People rung for this call who did not pick up are skipped (they get no make-up turn).
-    const person = opts?.skip?.length
-      ? nextUpSkipping(people, pointer, day, daysOff, new Set(opts.skip))
-      : nextUp(people, pointer, day, daysOff);
+    const [people, daysOff, state] = await Promise.all([peopleIn(tx), daysOffFrom(tx, day), stateOf(tx)]);
+    // Someone who took a caller out of turn is passed over here, once per turn owed (Jim 2026-12-01).
+    const next = nextUpOwing(people, state.pointer, day, daysOff, state.owed);
+    const person = next.person;
     if (!person) return null;
     const after = pointerAfter(person);
     await tx.update(leads).set({ ownerId: person.id, assignedAt: now, updatedAt: now }).where(eq(leads.id, leadId));
     await tx
       .update(rotationState)
-      .set({ lastUserId: after.userId, lastPosition: after.position, updatedAt: now })
+      .set({ lastUserId: after.userId, lastPosition: after.position, owedSkips: next.owed, updatedAt: now })
       .where(eq(rotationState.id, 1));
     return { id: person.id, name: person.name, email: person.email };
   });
 }
 
 /**
+ * Give a soft lead (the caller got their answers and asked not to be called
+ * back, Jim 2026-12-01) to the next person on the soft-lead rotation: the same
+ * people in the same order, with its own place in the list, so a soft lead
+ * never uses anyone's turn for a real one. Turns owed do not apply here.
+ */
+export async function handOutSoftLead(leadId: string, now: Date = new Date()): Promise<LeadOwner | null> {
+  const day = rotationDay(now);
+  return db.transaction(async (tx) => {
+    await tx.insert(rotationState).values({ id: 1 }).onConflictDoNothing();
+    await tx.execute(sql`select id from rotation_state where id = 1 for update`);
+    const [people, daysOff, [row]] = await Promise.all([
+      peopleIn(tx),
+      daysOffFrom(tx, day),
+      tx.select().from(rotationState).where(eq(rotationState.id, 1)).limit(1),
+    ]);
+    const pointer: Pointer = { userId: row?.softLastUserId ?? null, position: row?.softLastPosition ?? null };
+    const person = nextUp(people, pointer, day, daysOff);
+    if (!person) return null;
+    const after = pointerAfter(person);
+    await tx.update(leads).set({ ownerId: person.id, assignedAt: now, updatedAt: now }).where(eq(leads.id, leadId));
+    await tx
+      .update(rotationState)
+      .set({ softLastUserId: after.userId, softLastPosition: after.position, updatedAt: now })
+      .where(eq(rotationState.id, 1));
+    return { id: person.id, name: person.name, email: person.email };
+  });
+}
+
+export async function handOutSoftLeadSafely(leadId: string, now: Date = new Date()): Promise<LeadOwner | null> {
+  try {
+    return await handOutSoftLead(leadId, now);
+  } catch (err) {
+    console.error('[rotation] soft-lead hand-out failed; the lead goes to the shared inbox', err);
+    return null;
+  }
+}
+
+/**
  * The hand-out must never cost a lead: if it fails, the lead is already saved
  * and its email goes to the shared inbox the way it did before the rotation.
  */
-export async function handOutLeadSafely(
-  leadId: string,
-  now: Date = new Date(),
-  opts?: { skip?: string[] },
-): Promise<LeadOwner | null> {
+export async function handOutLeadSafely(leadId: string, now: Date = new Date()): Promise<LeadOwner | null> {
   try {
-    return await handOutLead(leadId, now, opts);
+    return await handOutLead(leadId, now);
   } catch (err) {
     console.error('[rotation] hand-out failed; the lead goes to the shared inbox', err);
     return null;
@@ -126,34 +166,30 @@ export async function handOutLeadSafely(
 
 /**
  * The lead belongs to the person who took the call (a caller rung through to
- * them). The list moves on from that person, so whoever was rung before them
- * and did not pick up is skipped. Null when that person can no longer hold a
- * lead; the caller of this then hands it out the usual way.
+ * them). If it was their turn, that was their turn and the list moves on. If
+ * it was not (the person who was up did not pick up), the list stays where it
+ * is, so that person is still next, and the one who took the call is passed
+ * over when their own turn comes (Jim 2026-12-01). Null when that person can
+ * no longer hold a lead; the caller of this then hands it out the usual way.
  */
 export async function giveLeadTo(leadId: string, userId: string, now: Date = new Date()): Promise<LeadOwner | null> {
+  const day = rotationDay(now);
   return db.transaction(async (tx) => {
     await tx.insert(rotationState).values({ id: 1 }).onConflictDoNothing();
     await tx.execute(sql`select id from rotation_state where id = 1 for update`);
     const [person] = await tx
-      .select({
-        id: users.id,
-        name: users.name,
-        email: users.email,
-        disabled: users.disabled,
-        inRotation: users.inRotation,
-        order: users.rotationOrder,
-      })
+      .select({ id: users.id, name: users.name, email: users.email, disabled: users.disabled })
       .from(users)
       .where(eq(users.id, userId))
       .limit(1);
     if (!person || person.disabled) return null;
     await tx.update(leads).set({ ownerId: person.id, assignedAt: now, updatedAt: now }).where(eq(leads.id, leadId));
-    if (person.inRotation) {
-      await tx
-        .update(rotationState)
-        .set({ lastUserId: person.id, lastPosition: person.order ?? 0, updatedAt: now })
-        .where(eq(rotationState.id, 1));
-    }
+    const [people, daysOff, state] = await Promise.all([peopleIn(tx), daysOffFrom(tx, day), stateOf(tx)]);
+    const after = afterTakenCall(people, state.pointer, day, daysOff, state.owed, person.id);
+    await tx
+      .update(rotationState)
+      .set({ lastUserId: after.pointer.userId, lastPosition: after.pointer.position, owedSkips: after.owed, updatedAt: now })
+      .where(eq(rotationState.id, 1));
     return { id: person.id, name: person.name, email: person.email };
   });
 }

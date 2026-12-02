@@ -38,6 +38,8 @@ export type CallExtraction = {
   followUps?: string[];
   /** One line if a flight/lesson/visit was agreed with a day or time. */
   booking?: string | null;
+  /** The caller said they do not want to be called back: a soft lead (Jim 2026-12-01). */
+  noCallback?: boolean;
 };
 
 /** Who ended up talking to the caller. */

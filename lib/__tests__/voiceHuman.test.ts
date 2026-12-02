@@ -40,7 +40,7 @@ describe('extraction modes', () => {
     expect(schemaFor({ kind: 'human', staffName: 'Jim' })).toBe(humanCallExtractionSchema);
   });
   it('human schema requires followUps/booking; fallback carries the staff name', () => {
-    const base = { summary: 'x', callerName: null, callbackPhone: null, interest: null, preferredTime: null, spam: false, spamReason: null };
+    const base = { summary: 'x', callerName: null, callbackPhone: null, interest: null, preferredTime: null, spam: false, spamReason: null, noCallback: false };
     expect(humanCallExtractionSchema.safeParse(base).success).toBe(false);
     expect(humanCallExtractionSchema.safeParse({ ...base, followUps: ['a'], booking: null }).success).toBe(true);
     const fb = fallbackExtraction([{ role: 'user', text: 'rent a 172' }], '+18175550142', { kind: 'human', staffName: 'Jim' });

@@ -22,6 +22,7 @@ vi.mock('@/lib/email', () => ({ sendAdminNotification: vi.fn(async () => undefin
 vi.mock('@/lib/rotationStore', () => ({
   giveLeadToSafely: vi.fn(async () => null),
   handOutLeadSafely: vi.fn(async () => null),
+  handOutSoftLeadSafely: vi.fn(async () => null),
   ownerOf: vi.fn(async () => null),
 }));
 vi.mock('../voice/extract', async (importOriginal) => {
@@ -37,7 +38,7 @@ vi.mock('../voice/transcribe', () => ({
 import * as calls from '@/lib/calls';
 import * as leads from '@/lib/leads';
 import { sendAdminNotification } from '@/lib/email';
-import { giveLeadToSafely, handOutLeadSafely, ownerOf } from '@/lib/rotationStore';
+import { giveLeadToSafely, handOutLeadSafely, handOutSoftLeadSafely, ownerOf } from '@/lib/rotationStore';
 import { extractCall } from '../voice/extract';
 import { testCallerFor } from '../voice/testCallerStore';
 import { transcribeRecording } from '../voice/transcribe';
@@ -262,6 +263,32 @@ describe('who a phone lead goes to', () => {
     expect(vi.mocked(sendAdminNotification).mock.calls[0][1]!.owner).toEqual(mark);
   });
 
+  // Jim 2026-12-01: "soft leads where the AI answers legit questions but that
+  // person does not want to get a call back… a separate rotation with the same
+  // users… should not count for their normal rotation."
+  it('a caller who asked not to be called back is a soft lead, handed out on the soft list only', async () => {
+    vi.mocked(calls.upsertCallEnded).mockResolvedValue(aiRow());
+    vi.mocked(extractCall).mockResolvedValue({ ...extraction, noCallback: true } as never);
+    vi.mocked(leads.createLead).mockResolvedValue({ ...lead, soft: true } as Lead);
+    vi.mocked(handOutSoftLeadSafely).mockResolvedValue(mark);
+    await processCallEnd(missed, {});
+    expect(vi.mocked(leads.createLead).mock.calls[0][0].soft).toBe(true);
+    expect(handOutSoftLeadSafely).toHaveBeenCalledWith('lead-1');
+    expect(handOutLeadSafely).not.toHaveBeenCalled();
+    const sent = vi.mocked(sendAdminNotification).mock.calls[0][1]!;
+    expect([sent.owner, sent.call!.soft]).toEqual([mark, true]);
+  });
+
+  it('a caller who did not say that is an ordinary lead on the ordinary list', async () => {
+    vi.mocked(calls.upsertCallEnded).mockResolvedValue(aiRow());
+    vi.mocked(extractCall).mockResolvedValue({ ...extraction, noCallback: false } as never);
+    await processCallEnd(missed, {});
+    expect(vi.mocked(leads.createLead).mock.calls[0][0].soft).toBe(false);
+    expect(handOutSoftLeadSafely).not.toHaveBeenCalled();
+    expect(handOutLeadSafely).toHaveBeenCalledWith('lead-1');
+    expect(vi.mocked(sendAdminNotification).mock.calls[0][1]!.call!.soft).toBe(false);
+  });
+
   it('leaves a repeat caller with the person who already has them', async () => {
     vi.mocked(calls.upsertCallEnded).mockResolvedValue(aiRow());
     const held = { ...lead, ownerId: mark.id, createdAt: new Date(endedAt.getTime() - 3600_000) } as Lead;
@@ -312,17 +339,18 @@ describe('who a phone lead goes to', () => {
       expect(sent.call!.rangNoAnswer).toEqual(['Jim Lewis']);
     });
 
-    it('when nobody took it, everyone who was rung is skipped for this lead', async () => {
+    // Jim 2026-12-01: "If either of them do not answer AI call lead message goes
+    // to the original first up person on rotation." Nobody is skipped any more.
+    it('when nobody took it, the lead is handed out the usual way, to whoever was up', async () => {
       vi.mocked(calls.upsertCallEnded).mockResolvedValue(aiChild());
       vi.mocked(calls.getCallByPlatformId).mockResolvedValue(rung({ state: 'missed', step: 1 }));
-      const kristen = { id: 'user-kristen', name: 'Kristen', email: 'kristen@example.com' };
-      vi.mocked(handOutLeadSafely).mockResolvedValue(kristen);
+      const jimLewis = { id: 'user-jim', name: 'Jim Lewis', email: 'jim@example.com' };
+      vi.mocked(handOutLeadSafely).mockResolvedValue(jimLewis);
       await processCallEnd(missed, {});
       expect(giveLeadToSafely).not.toHaveBeenCalled();
-      expect(vi.mocked(handOutLeadSafely).mock.calls[0][0]).toBe('lead-1');
-      expect(vi.mocked(handOutLeadSafely).mock.calls[0][2]).toEqual({ skip: ['user-jim', mark.id] });
+      expect(vi.mocked(handOutLeadSafely).mock.calls[0]).toEqual(['lead-1']);
       const sent = vi.mocked(sendAdminNotification).mock.calls[0][1]!;
-      expect(sent.owner).toEqual(kristen);
+      expect(sent.owner).toEqual(jimLewis);
       expect(sent.call!.putThroughTo).toBeNull();
       expect(sent.call!.rangNoAnswer).toEqual(['Jim Lewis', 'Mark King']);
     });

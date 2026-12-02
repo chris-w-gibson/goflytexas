@@ -1,7 +1,7 @@
-import { toE164 } from './phone';
 import { ringThroughTimeoutSec } from './ringThrough';
 import type { RingDeps } from './ringThroughFlow';
 import { ringStore } from './ringThroughStore';
+import { outgoingCallerId } from './twilio';
 import { publicBaseUrl } from './twilioRequest';
 import { sayOnCall, twilioRestFromEnv } from './twilioRest';
 
@@ -12,7 +12,7 @@ export function ringDeps(env: Record<string, string | undefined> = process.env):
     twilio: twilioRestFromEnv(env),
     say: (url, text) => sayOnCall(url, text),
     baseUrl: publicBaseUrl(env),
-    from: toE164(env.VOICE_TWILIO_NUMBER ?? null),
+    from: outgoingCallerId(env),
     timeoutSec: ringThroughTimeoutSec(env),
     voice: env.VOICE_WHISPER_VOICE || undefined,
     now: () => new Date(),

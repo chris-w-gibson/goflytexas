@@ -13,6 +13,7 @@ describe('callExtractionSchema', () => {
       preferredTime: 'Tuesday after 3pm',
       spam: false,
       spamReason: null,
+      noCallback: false,
     });
     expect(r.success).toBe(true);
   });

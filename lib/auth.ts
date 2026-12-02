@@ -159,6 +159,7 @@ export async function createUser(input: {
   password: string;
   role?: 'admin' | 'staff';
   mustChangePassword?: boolean;
+  phone?: string | null;
 }): Promise<User> {
   const passwordHash = await hashPassword(input.password);
   const [u] = await db
@@ -169,6 +170,7 @@ export async function createUser(input: {
       passwordHash,
       role: input.role ?? 'admin',
       mustChangePassword: input.mustChangePassword ?? true,
+      phone: input.phone ?? null,
     })
     .returning();
   return u;

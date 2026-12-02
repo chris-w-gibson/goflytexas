@@ -5,6 +5,7 @@ import {
   escapeXml,
   inboundDialTwiml,
   nextInPlan,
+  outgoingCallerId,
   isBusinessHours,
   parseForm,
   recordingLink,
@@ -196,5 +197,22 @@ describe('on-call order', () => {
       sequenceRingTimeoutSec({ VOICE_SEQUENCE_RING_TIMEOUT: '90' }),
       sequenceRingTimeoutSec({ VOICE_SEQUENCE_RING_TIMEOUT: 'soon' }),
     ]).toEqual([15, 8, 30, 15]);
+  });
+});
+
+// Jim 2026-12-01: a call we place to one of our own people should show the
+// GoFlyTexas number "so they know it is a GFT call".
+describe('outgoingCallerId', () => {
+  it('is our Twilio number until the published number is named for it', () => {
+    expect(outgoingCallerId({ VOICE_TWILIO_NUMBER: '+18175550100', VOICE_PUBLISHED_NUMBER: '940-905-3090' })).toBe('+18175550100');
+  });
+
+  it('is the number named, in any common shape', () => {
+    expect(outgoingCallerId({ VOICE_TWILIO_NUMBER: '+18175550100', VOICE_OUTGOING_CALLER_ID: '(940) 905-3090' })).toBe('+19409053090');
+  });
+
+  it('falls back to the Twilio number when the setting is not a phone number, and to nothing when there is none', () => {
+    expect(outgoingCallerId({ VOICE_TWILIO_NUMBER: '+18175550100', VOICE_OUTGOING_CALLER_ID: 'gft' })).toBe('+18175550100');
+    expect(outgoingCallerId({})).toBeNull();
   });
 });

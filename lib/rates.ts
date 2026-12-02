@@ -4,8 +4,8 @@
  * when Jim changes a number, change it here and there together.
  */
 export const RATES = {
-  asOf: 'September 2026',
-  glassPanelHourly: 195, // wet, per Hobbs hour
+  asOf: 'December 2026',
+  glassPanelHourly: 190, // wet, per Hobbs hour (Jim 2026-12-01: 190, not 195)
   roundGaugeHourly: 180, // wet, per Hobbs hour
   cfiHourly: 75, // two-hour minimum per session
   cfiAdvancedHourly: 90, // instrument and commercial instruction
