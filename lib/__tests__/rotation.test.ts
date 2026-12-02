@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  afterTakenCall,
   comingUp,
+  comingUpOwing,
   dayOffRange,
   dayOffWords,
   everyoneComingUp,
@@ -8,9 +10,10 @@ import {
   leadRecipients,
   moved,
   nextUp,
-  nextUpSkipping,
+  nextUpOwing,
   offThrough,
   orderForNewcomer,
+  owedWords,
   pointerAfter,
   whatTheyDid,
   type DayOff,
@@ -191,24 +194,65 @@ describe('a ring nobody took', () => {
     ]);
     expect(everyoneComingUp([], nobodyYet, today, [])).toEqual([]);
   });
+});
 
-  it('gives the lead to the third person when the first two were rung and did not pick up', () => {
-    const got = nextUpSkipping(team, nobodyYet, today, [], new Set(['mark', 'jim']));
-    expect(got?.id).toBe('kristen');
-    // The list moves on from her: the two who missed the ring get no make-up turn.
-    expect(nextUp(team, pointerAfter(got!), today, [])?.id).toBe('mark');
+// Jim 2026-12-01: "The original person who was up in rotation should remain the
+// next up because they got skipped and the following one up who got the call
+// should be skipped on the list."
+describe('a call taken out of turn', () => {
+  it('leaves the list where it was and the taker owing a turn', () => {
+    // Mark is up. He does not pick up; Jim takes the call.
+    expect(afterTakenCall(team, nobodyYet, today, [], [], 'jim')).toEqual({ pointer: nobodyYet, owed: ['jim'] });
   });
 
-  it('skips only the one who was rung when one person was tried', () => {
-    expect(nextUpSkipping(team, pointerAfter(kristen), today, [], new Set(['mark']))?.id).toBe('jim');
+  it('then goes Mark, past Jim, to Kristen, and Jim is back in the list the round after', () => {
+    const after = afterTakenCall(team, nobodyYet, today, [], [], 'jim');
+    expect(comingUpOwing(team, after.pointer, today, [], after.owed, 5).map((p) => p.id)).toEqual([
+      'mark',
+      'kristen',
+      'mark',
+      'jim',
+      'kristen',
+    ]);
   });
 
-  it('still gives the lead to someone when everyone was rung', () => {
-    expect(nextUpSkipping([mark], nobodyYet, today, [], new Set(['mark']))?.id).toBe('mark');
-    expect(nextUpSkipping([mark, jim], nobodyYet, today, [], new Set(['mark', 'jim']))?.id).toBe('mark');
+  it('spends the turn owed when the walk reaches that person', () => {
+    const first = nextUpOwing(team, nobodyYet, today, [], ['jim']);
+    expect([first.person?.id, first.owed]).toEqual(['mark', ['jim']]);
+    const second = nextUpOwing(team, pointerAfter(mark), today, [], first.owed);
+    expect([second.person?.id, second.owed]).toEqual(['kristen', []]);
   });
 
-  it('gives it to nobody only when nobody is working', () => {
-    expect(nextUpSkipping([mark], nobodyYet, today, [off('mark', today, today)], new Set())).toBeNull();
+  it('a call taken by the person whose turn it was is simply their turn', () => {
+    expect(afterTakenCall(team, nobodyYet, today, [], [], 'mark')).toEqual({ pointer: pointerAfter(mark), owed: [] });
+  });
+
+  it('keeps a debt for someone who is off today until the day they are back', () => {
+    const jimOff = [off('jim', today, today)];
+    const next = nextUpOwing(team, pointerAfter(mark), today, jimOff, ['jim']);
+    expect([next.person?.id, next.owed]).toEqual(['kristen', ['jim']]);
+  });
+
+  it('still hands the lead to someone when everyone working owes a turn, and settles the debts', () => {
+    const next = nextUpOwing([mark, jim], nobodyYet, today, [], ['mark', 'jim']);
+    expect([next.person?.id, next.owed]).toEqual(['mark', []]);
+    expect(nextUpOwing([mark], nobodyYet, today, [off('mark', today, today)], [])).toEqual({ person: null, owed: [] });
+  });
+
+  it('with nobody owing, is the plain next person', () => {
+    expect(nextUpOwing(team, pointerAfter(mark), today, [], []).person).toEqual(nextUp(team, pointerAfter(mark), today, []));
+  });
+
+  it('changes nothing for someone who is not in the rotation', () => {
+    expect(afterTakenCall(team, pointerAfter(mark), today, [], ['jim'], 'stranger')).toEqual({
+      pointer: pointerAfter(mark),
+      owed: ['jim'],
+    });
+  });
+
+  it('says on the On call page who is passed over', () => {
+    expect(owedWords(team, ['jim'])).toEqual(['Jim took a call that was not their turn and is passed over once.']);
+    expect(owedWords(team, ['jim', 'jim'])).toEqual(['Jim took a call that was not their turn and is passed over 2 times.']);
+    expect(owedWords(team, [])).toEqual([]);
   });
 });

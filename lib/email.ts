@@ -123,7 +123,59 @@ export type CallEmailContext = {
   putThroughTo?: string | null;
   /** People whose cell was rung for this caller and who did not take it. */
   rangNoAnswer?: string[];
+  /** The caller got their answers and asked not to be called back (Jim 2026-12-01). */
+  soft?: boolean;
+  /** What was said, in order, printed whole under the summary (Jim 2026-12-01). */
+  transcript?: { role: 'user' | 'assistant'; text: string }[];
 };
+
+/**
+ * The "I've reached out" button (Jim 2026-12-01): outlined in blue until it has
+ * been done, solid green inside the blue outline once it has. A sent email
+ * cannot repaint itself, so the green state is on the page the button opens
+ * and on an email for a call the person already took.
+ */
+export const REACHED_OUT_OPEN_STYLE =
+  'display:inline-block;background:#ffffff;color:#1d4ed8;border:2px solid #1d4ed8;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:700;';
+export const REACHED_OUT_DONE_STYLE =
+  'display:inline-block;background:#15803d;color:#ffffff;border:2px solid #1d4ed8;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:700;';
+
+/** Past this many characters the email stops and points at the call page: Gmail clips a message near 100 KB. */
+export const EMAIL_TRANSCRIPT_MAX_CHARS = 30_000;
+
+/**
+ * The whole conversation for the lead email. Jim 2026-12-01: "having it in the
+ * email is more likely to be used" than a link. Empty when nothing was said.
+ * `label` names our side: "Assistant", or the person who answered.
+ */
+export function transcriptHtml(
+  turns: { role: 'user' | 'assistant'; text: string }[] | undefined,
+  label: string,
+  callUrl: string,
+): string {
+  const said = (turns ?? []).filter((t) => t.text.trim());
+  if (said.length === 0) return '';
+  const lines: string[] = [];
+  let used = 0;
+  let cut = false;
+  for (const t of said) {
+    const text = t.text.trim();
+    if (used + text.length > EMAIL_TRANSCRIPT_MAX_CHARS) {
+      cut = true;
+      break;
+    }
+    used += text.length;
+    const who = t.role === 'user' ? 'Caller' : label;
+    lines.push(
+      `<p style="margin:0 0 8px;font-size:14px;line-height:1.45;"><strong style="color:${t.role === 'user' ? '#0c2340' : '#6b7280'};">${escape(who)}:</strong> ${escape(text)}</p>`,
+    );
+  }
+  return `<div style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e5e7eb;">
+        <p style="margin:0 0 10px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#6b7280;font-weight:700;">Full conversation</p>
+        ${lines.join('\n        ')}
+        ${cut ? `<p style="margin:8px 0 0;font-size:13px;color:#6b7280;">The call ran long. <a href="${callUrl}" style="color:#0c2340;font-weight:600;">Read the rest on the call page</a>.</p>` : ''}
+      </div>`;
+}
 
 /** The line above the lead's name: how the call came in and who dealt with it. Already HTML-safe. */
 export function callEyebrow(call: CallEmailContext): string {
@@ -132,6 +184,7 @@ export function callEyebrow(call: CallEmailContext): string {
   }
   if (call.putThroughTo) return `Phone lead &mdash; asked for a person, put through to ${escape(call.putThroughTo)}`;
   if (call.rangNoAnswer?.length) return 'Phone lead &mdash; asked for a person, nobody picked up';
+  if (call.soft) return 'Soft lead &mdash; got their answers from the assistant, asked not to be called back';
   return call.repeat ? 'Phone lead &mdash; missed call, called again' : 'Phone lead &mdash; missed call, AI answered';
 }
 
@@ -167,7 +220,7 @@ export async function sendAdminNotification(
   // not going to like the idea he is being babysat") — the eyebrow says how
   // the lead came in, nothing more.
   const eyebrow = call ? callEyebrow(call) : 'Website lead';
-  const eyebrowColor = human || call?.putThroughTo ? '#0c2340' : '#b91c1c';
+  const eyebrowColor = human || call?.putThroughTo ? '#0c2340' : call?.soft ? '#6b7280' : '#b91c1c';
   const followUps = call?.followUps ?? [];
   const html = wrap(`
       <p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:${eyebrowColor};font-weight:700;">${eyebrow}</p>
@@ -201,6 +254,7 @@ export async function sendAdminNotification(
         }
         ${call?.rangNoAnswer?.length ? `<tr><td style="padding:4px 0;color:#6b7280;">Rang, no answer</td><td>${escape(call.rangNoAnswer.join(', '))}</td></tr>` : ''}
         ${owner ? `<tr><td style="padding:4px 0;color:#6b7280;">Went to</td><td><strong>${escape(owner.name)}</strong></td></tr>` : ''}
+        ${call?.soft ? `<tr><td style="padding:4px 0;color:#6b7280;vertical-align:top;">Soft lead</td><td>They did not ask for a call. It is from the soft-lead list and did not use your turn for a regular lead.</td></tr>` : ''}
         <tr><td style="padding:4px 0;color:#6b7280;">Came from</td><td>${escape(source ?? 'Direct / organic')}</td></tr>
         <tr><td style="padding:4px 0;color:#6b7280;">${call ? 'Call ended' : 'Submitted'}</td><td>${escape(new Date(lead.createdAt).toLocaleString('en-US', { timeZone: 'America/Chicago' }))} CT</td></tr>
         ${!call && lead.message ? `<tr><td style="padding:4px 0;color:#6b7280;vertical-align:top;">Message</td><td style="white-space:pre-wrap;">${escape(lead.message)}</td></tr>` : ''}
@@ -214,9 +268,13 @@ export async function sendAdminNotification(
         human
           ? `<p style="margin:20px 0 6px;font-size:14px;"><a href="${adminUrl}" style="display:inline-block;border:1px solid #0c2340;color:#0c2340;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600;">Open the lead</a></p>
       <p style="margin:0;font-size:12px;color:#6b7280;">Already counted as answered. Add a note or change the status there.</p>`
-          : `<p style="margin:20px 0 6px;"><a href="${ackUrl}" style="display:inline-block;background:#15803d;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;">&#10003; I've reached out</a></p>
-      <p style="margin:0;font-size:12px;color:#6b7280;">Clicking it adds the note to the lead sheet in <a href="${adminUrl}" style="color:#0c2340;">admin</a>.</p>`
+          : call?.putThroughTo
+            ? `<p style="margin:20px 0 6px;"><a href="${ackUrl}" style="${REACHED_OUT_DONE_STYLE}">&#10003; Reached out</a></p>
+      <p style="margin:0;font-size:12px;color:#6b7280;">You took this call. Tap the button to write down where it left off, the next step and whether they are booked.</p>`
+            : `<p style="margin:20px 0 6px;"><a href="${ackUrl}" style="${REACHED_OUT_OPEN_STYLE}">I've reached out</a></p>
+      <p style="margin:0;font-size:12px;color:#6b7280;">Tap it once you have. It asks where it left off, the next step and whether they are booked, and puts that on the lead sheet in <a href="${adminUrl}" style="color:#0c2340;">admin</a>.</p>`
       }
+      ${call ? transcriptHtml(call.transcript, human ? staff : 'Assistant', `${SITE_URL}/admin/calls?focus=${call.id}`) : ''}
       ${FOOTER_HTML}
   `);
   const recipients = leadRecipients(owner, [
@@ -228,7 +286,7 @@ export async function sendAdminNotification(
   const subject = human
     ? `Call · ${lead.name} · ${contact} · ${interest} · answered by ${staff}`
     : call
-      ? `${call.putThroughTo ? 'Call put through' : 'Missed call'} · ${lead.name} · ${contact} · ${interest}${forOwner}`
+      ? `${call.putThroughTo ? 'Call put through' : call.soft ? 'Soft lead' : 'Missed call'} · ${lead.name} · ${contact} · ${interest}${forOwner}`
       : `New lead · ${lead.name} · ${contact} · ${interest}${forOwner}`;
   const { error } = await getResend().emails.send({
     from: fromAddress(),

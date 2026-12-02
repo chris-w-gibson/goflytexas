@@ -170,6 +170,11 @@ export default async function LeadsPage({
                   <td className="px-3 py-2">
                     <Link href={`/admin/leads/${l.id}`} className="text-sky-700 hover:underline font-medium">
                       {l.name}
+                      {l.soft && (
+                        <span className="ml-1.5 text-[11px] bg-slate-200 text-slate-700 rounded px-1.5 py-0.5 align-middle" data-testid="lead-soft-chip">
+                          Soft
+                        </span>
+                      )}
                     </Link>
                     <div className="text-xs text-slate-500">
                       {centralDate(l.createdAt)}

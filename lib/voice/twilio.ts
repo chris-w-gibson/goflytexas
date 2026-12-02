@@ -20,6 +20,18 @@ export function routingMode(env: Env = process.env): RoutingMode {
   return ROUTING_MODES.includes(v) ? v : 'ai_only';
 }
 
+/**
+ * The number our own outgoing calls show (ringing a team member through, and a
+ * callback through our line). Jim 2026-12-01: it should be the GoFlyTexas
+ * number, "so they know it is a GFT call". That number lives at another
+ * carrier, and Twilio refuses a call from a number it has not verified, so the
+ * published number is used only when `VOICE_OUTGOING_CALLER_ID` names it; until
+ * then it is our Twilio number, as before.
+ */
+export function outgoingCallerId(env: Env = process.env): string | null {
+  return toE164(env.VOICE_OUTGOING_CALLER_ID ?? null) ?? toE164(env.VOICE_TWILIO_NUMBER ?? null);
+}
+
 /** Numbers that must never be rung (they route back to us). */
 export function reservedNumbers(env: Env = process.env): Set<string> {
   return new Set(

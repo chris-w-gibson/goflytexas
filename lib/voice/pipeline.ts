@@ -11,6 +11,7 @@ import {
   upsertTwilioCall,
 } from '@/lib/calls';
 import { sendAdminNotification } from '@/lib/email';
+import { textLeadOwner } from '@/lib/leadText';
 import {
   addLeadNote,
   createLead,
@@ -18,7 +19,7 @@ import {
   markContactedAt,
   recordEmailEvent,
 } from '@/lib/leads';
-import { giveLeadToSafely, handOutLeadSafely, ownerOf } from '@/lib/rotationStore';
+import { giveLeadToSafely, handOutLeadSafely, handOutSoftLeadSafely, ownerOf } from '@/lib/rotationStore';
 import { callbackTalkNote } from './callback';
 import { callbackAuthor } from './callbackFlow';
 import { extractCall, fallbackExtraction, isRecentDuplicate, type ExtractionMode } from './extract';
@@ -295,6 +296,8 @@ export async function processStoredCall(
       message,
       source: 'phone',
       attribution: { utm_source: 'phone', utm_campaign: human ? 'answered-call' : 'missed-call' },
+      // The caller got their answers and asked not to be called back (Jim 2026-12-01).
+      soft: !human && extracted.noCallback === true,
       // A lead filed from a live-answered call existed from the moment the
       // phone rang; otherwise its first response would predate its creation.
       ...(human && n.startedAt ? { createdAt: n.startedAt } : {}),
@@ -320,10 +323,11 @@ export async function processStoredCall(
   // rotation. A repeat caller stays with whoever already has them. A call a
   // person answered is theirs already and is not handed out.
   //
-  // A caller who asked for a person (Jim 2026-11-27): when somebody took the
-  // call the lead is theirs, and whoever was rung first and did not pick up is
-  // skipped; when nobody took it, everyone rung is skipped and the lead goes
-  // to the next person after them.
+  // A caller who asked for a person (Jim 2026-12-01, replacing the 11/27
+  // rule): when somebody took the call the lead is theirs. If it was not their
+  // turn, whoever was up stays up and the taker is passed over later
+  // (`giveLeadTo`). When nobody took it, the lead goes to the person whose
+  // turn it was, as any other lead would.
   const ring = await ringOutcomeFor(call);
   let owner: Awaited<ReturnType<typeof ownerOf>> = null;
   if (ring?.kind === 'taken') {
@@ -333,9 +337,11 @@ export async function processStoredCall(
   } else if (!human) {
     owner = lead.ownerId
       ? await ownerOf(lead)
-      : ring?.kind === 'missed'
-        ? await handOutLeadSafely(lead.id, new Date(), { skip: ring.tried.map((p) => p.userId) })
-        : await handOutLeadSafely(lead.id);
+      : lead.soft
+        ? // A soft lead has its own rotation and uses nobody's turn.
+          await handOutSoftLeadSafely(lead.id)
+        : // Nobody picked up: the lead goes to the person whose turn it was (Jim 2026-12-01).
+          await handOutLeadSafely(lead.id);
   }
 
   const fresh = (await getCallById(call.id)) ?? call;
@@ -353,6 +359,8 @@ export async function processStoredCall(
         answeredByName: n.answeredByName,
         followUps,
         booking: extracted.booking ?? null,
+        transcript: n.transcript,
+        soft: lead.soft === true && !human && ring?.kind !== 'taken',
         putThroughTo: !human && ring?.kind === 'taken' ? ring.name : null,
         rangNoAnswer:
           ring?.kind === 'missed'
@@ -363,6 +371,9 @@ export async function processStoredCall(
       },
     });
     await recordEmailEvent({ leadId: lead.id, kind: 'admin_notify' });
+    // The same plain text a website lead gets (off unless LEAD_TEXT=on). Not to
+    // someone who just took this caller: they were on the call.
+    if (owner && ring?.kind !== 'taken') void textLeadOwner(owner.id);
   } catch (err) {
     await recordEmailEvent({
       leadId: lead.id,

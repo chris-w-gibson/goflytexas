@@ -4,12 +4,20 @@ import { useCallback, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ACCEPT, checkUpload, formatBytes, type MediaKind } from '@/lib/media/rules';
 
+/**
+ * One picked file. It waits as a line with its own "who or what" and its own
+ * "Ready to post" tick until Add is pressed (Jim 2026-12-01: both "per line if
+ * multiple items are added at one time").
+ */
 type Job = {
   id: number;
+  file: File;
   name: string;
   size: number;
+  note: string;
+  ready: boolean;
   progress: number;
-  state: 'waiting' | 'sending' | 'done' | 'failed';
+  state: 'picked' | 'waiting' | 'sending' | 'done' | 'failed';
   error?: string;
 };
 
@@ -116,17 +124,11 @@ type Signed = {
   thumbUploadUrl: string | null;
 };
 
-/**
- * One tick at upload. An admin's tick is the sign-off; anyone else's says
- * "we want to post this" and waits for an admin (Jim 2026-11-27).
- */
-export function MediaUploader({ canSignOff }: { canSignOff: boolean }) {
+export function MediaUploader() {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const counter = useRef(0);
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [note, setNote] = useState('');
-  const [cleared, setCleared] = useState(false);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
 
@@ -134,69 +136,75 @@ export function MediaUploader({ canSignOff }: { canSignOff: boolean }) {
     setJobs((all) => all.map((j) => (j.id === id ? { ...j, ...p } : j)));
   }, []);
 
-  const send = useCallback(
-    async (files: File[]) => {
+  /** Picked files become lines. Nothing is sent until Add is pressed. */
+  const pick = useCallback(
+    (files: File[]) => {
       if (files.length === 0 || busy) return;
-      setBusy(true);
-      const batch = files.map((file) => ({ file, id: ++counter.current }));
-      setJobs((all) => [
-        ...batch.map(({ file, id }) => ({ id, name: file.name, size: file.size, progress: 0, state: 'waiting' as const })),
-        ...all.filter((j) => j.state === 'failed'),
-      ]);
-      let added = 0;
-      for (const { file, id } of batch) {
+      const lines = files.map((file): Job => {
         const check = checkUpload(file);
-        if (!check.ok) {
-          patch(id, { state: 'failed', error: check.error });
-          continue;
-        }
-        try {
-          patch(id, { state: 'sending' });
-          const thumb = await preview(file, check.kind);
-          const signed = await postJson<Signed>('/admin/media/sign', {
-            name: file.name,
-            type: check.mime,
-            size: file.size,
-            thumb: Boolean(thumb),
-          });
-          await put(signed.uploadUrl, file, signed.mime, (f) => patch(id, { progress: f }));
-          if (thumb && signed.thumbUploadUrl) {
-            await put(signed.thumbUploadUrl, thumb.blob, 'image/jpeg').catch(() => undefined);
-          }
-          await postJson('/admin/media/items', {
-            id: signed.id,
-            key: signed.key,
-            thumbKey: signed.thumbKey,
-            name: file.name,
-            type: check.mime,
-            width: thumb?.width ?? null,
-            height: thumb?.height ?? null,
-            durationSec: thumb?.durationSec ?? null,
-            note,
-            cleared: canSignOff && cleared,
-            wants: !canSignOff && cleared,
-          });
-          patch(id, { state: 'done', progress: 1 });
-          added += 1;
-        } catch (err) {
-          patch(id, {
-            state: 'failed',
-            error: `${file.name}: not added, ${err instanceof Error ? err.message : 'something went wrong'}.`,
-          });
-        }
-      }
-      setBusy(false);
+        const line = { id: ++counter.current, file, name: file.name, size: file.size, note: '', ready: false, progress: 0 };
+        return check.ok ? { ...line, state: 'picked' } : { ...line, state: 'failed', error: check.error };
+      });
+      // Lines from an earlier round that are finished make way for the new ones.
+      setJobs((all) => [...all.filter((j) => j.state === 'picked'), ...lines]);
       if (input.current) input.current.value = '';
-      if (added > 0) {
-        setNote('');
-        setCleared(false);
-        router.refresh();
-      }
     },
-    [busy, canSignOff, cleared, note, patch, router],
+    [busy],
   );
 
+  const send = useCallback(async () => {
+    const batch = jobs.filter((j) => j.state === 'picked');
+    if (batch.length === 0 || busy) return;
+    setBusy(true);
+    setJobs((all) => all.map((j) => (j.state === 'picked' ? { ...j, state: 'waiting' } : j)));
+    let added = 0;
+    for (const { file, id, note, ready } of batch) {
+      const check = checkUpload(file);
+      if (!check.ok) {
+        patch(id, { state: 'failed', error: check.error });
+        continue;
+      }
+      try {
+        patch(id, { state: 'sending' });
+        const thumb = await preview(file, check.kind);
+        const signed = await postJson<Signed>('/admin/media/sign', {
+          name: file.name,
+          type: check.mime,
+          size: file.size,
+          thumb: Boolean(thumb),
+        });
+        await put(signed.uploadUrl, file, signed.mime, (f) => patch(id, { progress: f }));
+        if (thumb && signed.thumbUploadUrl) {
+          await put(signed.thumbUploadUrl, thumb.blob, 'image/jpeg').catch(() => undefined);
+        }
+        await postJson('/admin/media/items', {
+          id: signed.id,
+          key: signed.key,
+          thumbKey: signed.thumbKey,
+          name: file.name,
+          type: check.mime,
+          width: thumb?.width ?? null,
+          height: thumb?.height ?? null,
+          durationSec: thumb?.durationSec ?? null,
+          note,
+          ready,
+        });
+        patch(id, { state: 'done', progress: 1 });
+        added += 1;
+      } catch (err) {
+        patch(id, {
+          state: 'failed',
+          error: `${file.name}: not added, ${err instanceof Error ? err.message : 'something went wrong'}.`,
+        });
+      }
+    }
+    setBusy(false);
+    if (added > 0) router.refresh();
+  }, [busy, jobs, patch, router]);
+
+  const picked = jobs.filter((j) => j.state === 'picked');
   const done = jobs.filter((j) => j.state === 'done').length;
+  const firstNote = picked[0]?.note.trim() ?? '';
 
   return (
     <section
@@ -209,65 +217,89 @@ export function MediaUploader({ canSignOff }: { canSignOff: boolean }) {
       onDrop={(e) => {
         e.preventDefault();
         setOver(false);
-        void send(Array.from(e.dataTransfer.files));
+        pick(Array.from(e.dataTransfer.files));
       }}
       data-testid="media-uploader"
     >
-      <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-        <label className="text-xs text-slate-600">
-          Who or what is in these? (optional)
-          <input
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            maxLength={500}
-            placeholder="Sam's first solo in the 172, with his instructor"
-            className="mt-1 block w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900"
-            data-testid="media-note"
-          />
-        </label>
+      <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
           disabled={busy}
           onClick={() => input.current?.click()}
           className="bg-navy-900 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-navy-800 disabled:opacity-50"
         >
-          {busy ? 'Adding…' : 'Add photos or videos'}
+          {picked.length > 0 ? 'Pick more' : 'Pick photos or videos'}
         </button>
+        <p className="text-xs text-slate-500">
+          Pick from your phone or drag files here. Photos up to 30 MB, videos up to 750 MB. Each one gets its own line
+          before anything is added.
+        </p>
       </div>
-      <label className="flex items-start gap-2 text-sm text-slate-700">
-        <input
-          type="checkbox"
-          checked={cleared}
-          onChange={(e) => setCleared(e.target.checked)}
-          className="mt-0.5"
-          data-testid="media-cleared"
-        />
-        <span>
-          {canSignOff
-            ? 'OK to post publicly. Everyone shown has agreed, and a parent has for anyone under 18.'
-            : 'We want to post this. Everyone shown has agreed, and a parent has for anyone under 18. An admin signs it off before it is posted.'}
-        </span>
-      </label>
       <input
         ref={input}
         type="file"
         accept={ACCEPT}
         multiple
         hidden
-        onChange={(e) => void send(Array.from(e.target.files ?? []))}
+        onChange={(e) => pick(Array.from(e.target.files ?? []))}
         data-testid="media-input"
       />
-      <p className="text-xs text-slate-500">
-        Pick from your phone or drag files here. Photos up to 30 MB, videos up to 750 MB.
-      </p>
 
       {jobs.length > 0 && (
-        <ul className="space-y-1.5" data-testid="media-jobs">
+        <ul className="space-y-2" data-testid="media-jobs">
           {jobs.map((j) => (
             <li key={j.id} className="text-sm">
               {j.state === 'failed' ? (
                 <p className="text-red-600">{j.error}</p>
+              ) : j.state === 'picked' ? (
+                <div className="border border-slate-200 rounded-lg p-2.5 space-y-2" data-testid="media-line">
+                  <div className="flex items-center gap-3">
+                    <span className="truncate flex-1 text-slate-700">
+                      {j.name} <span className="text-slate-400">· {formatBytes(j.size)}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setJobs((all) => all.filter((x) => x.id !== j.id))}
+                      className="text-xs text-slate-500 hover:text-red-600"
+                      aria-label={`Leave out ${j.name}`}
+                    >
+                      Leave out
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={j.note}
+                    onChange={(e) => patch(j.id, { note: e.target.value })}
+                    maxLength={500}
+                    placeholder="Who or what is in this one? (optional)"
+                    aria-label={`Who or what is in ${j.name}`}
+                    className="block w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900"
+                    data-testid="media-note"
+                  />
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <label className="flex items-center gap-2 text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={j.ready}
+                        onChange={(e) => patch(j.id, { ready: e.target.checked })}
+                        data-testid="media-ready"
+                      />
+                      Ready to post
+                    </label>
+                    {j.id === picked[0]?.id && picked.length > 1 && firstNote && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setJobs((all) => all.map((x) => (x.state === 'picked' && !x.note.trim() ? { ...x, note: firstNote } : x)))
+                        }
+                        className="text-xs text-sky-700 hover:underline"
+                        data-testid="media-note-all"
+                      >
+                        Use this for the empty ones below
+                      </button>
+                    )}
+                  </div>
+                </div>
               ) : (
                 <div className="flex items-center gap-3">
                   <span className="truncate flex-1 text-slate-700">
@@ -288,7 +320,19 @@ export function MediaUploader({ canSignOff }: { canSignOff: boolean }) {
           ))}
         </ul>
       )}
-      {!busy && done > 0 && (
+      {picked.length > 0 && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void send()}
+          className="bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-emerald-800 disabled:opacity-50"
+          data-testid="media-add"
+        >
+          {picked.length === 1 ? 'Add 1 file to the library' : `Add ${picked.length} files to the library`}
+        </button>
+      )}
+      {busy && <p className="text-sm text-slate-600">Adding… keep this page open until every line says Added.</p>}
+      {!busy && done > 0 && picked.length === 0 && (
         <p className="text-sm text-emerald-700" data-testid="media-added">
           {done === 1 ? '1 file added to the library.' : `${done} files added to the library.`}
         </p>

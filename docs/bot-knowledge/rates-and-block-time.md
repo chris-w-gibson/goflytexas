@@ -1,4 +1,4 @@
-# GoFlyTexas rates, block time and discovery flights (current as of September 2026)
+# GoFlyTexas rates, block time and discovery flights (current as of December 2026)
 
 This is the authoritative price list for the assistant. If another document says
 "contact us for current pricing", use the numbers here and still invite the
@@ -8,7 +8,7 @@ and can change; say "current rate" rather than promising a price forever.
 ## Hourly aircraft rental (wet rates — fuel is included)
 
 - Glass-panel Cessna 172s (three aircraft with a modern glass cockpit / digital
-  flight displays): $195 per Hobbs hour.
+  flight displays): $190 per Hobbs hour.
 - Round-gauge Cessna 172s (traditional analog "steam gauge" instruments): $180
   per Hobbs hour.
 - Both types are great trainers. Some students prefer to learn on round gauges

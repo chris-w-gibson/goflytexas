@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { mediaItems, type MediaItem } from '../db/schema';
 import type { MediaFilter, MediaKind, PostMarks } from './rules';
@@ -35,9 +35,7 @@ export async function listMedia(filter: MediaFilter, limit = 120): Promise<Media
       ? eq(mediaItems.kind, filter)
       : filter === 'cleared'
         ? eq(mediaItems.clearedToPost, true)
-        : filter === 'waiting'
-          ? and(eq(mediaItems.clearedToPost, false), isNotNull(mediaItems.postRequestedAt))
-          : undefined;
+        : undefined;
   return db
     .select()
     .from(mediaItems)
@@ -46,7 +44,7 @@ export async function listMedia(filter: MediaFilter, limit = 120): Promise<Media
     .limit(limit);
 }
 
-export type MediaTotals = { items: number; photos: number; videos: number; waiting: number; cleared: number; bytes: number };
+export type MediaTotals = { items: number; photos: number; videos: number; cleared: number; bytes: number };
 
 export async function mediaTotals(): Promise<MediaTotals> {
   const [row] = await db
@@ -54,7 +52,6 @@ export async function mediaTotals(): Promise<MediaTotals> {
       items: sql<number>`count(*)::int`,
       photos: sql<number>`count(*) filter (where ${mediaItems.kind} = 'photo')::int`,
       videos: sql<number>`count(*) filter (where ${mediaItems.kind} = 'video')::int`,
-      waiting: sql<number>`count(*) filter (where not ${mediaItems.clearedToPost} and ${mediaItems.postRequestedAt} is not null)::int`,
       cleared: sql<number>`count(*) filter (where ${mediaItems.clearedToPost})::int`,
       bytes: sql<number>`coalesce(sum(${mediaItems.sizeBytes}), 0)::float8`,
     })

@@ -123,17 +123,22 @@ export function formatDuration(sec: number | null | undefined): string | null {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export type MediaFilter = 'all' | 'photo' | 'video' | 'waiting' | 'cleared';
+export type MediaFilter = 'all' | 'photo' | 'video' | 'cleared';
 
+/** `cleared` is the "Ready to post" list. An old "waiting for sign-off" link opens everything. */
 export function parseFilter(v: string | string[] | undefined): MediaFilter {
   const s = Array.isArray(v) ? v[0] : v;
-  return s === 'photo' || s === 'video' || s === 'waiting' || s === 'cleared' ? s : 'all';
+  return s === 'photo' || s === 'video' || s === 'cleared' ? s : 'all';
 }
 
 /**
- * Posting marks (Jim 2026-11-27). Anyone signed in can say "we want to post
- * this"; only an admin signs it off as OK to post. The sign-off is the one
- * flag anything that drafts or posts reads.
+ * The "ready to post" mark (Jim 2026-12-01). Everything in Media is understood
+ * to be for the school's social pages, so there is no consent tick and no admin
+ * sign-off any more: anyone signed in ticks an item ready, or takes the tick
+ * off, and the mark keeps who set it. It lives in the columns the 11/29
+ * sign-off used (`cleared_to_post`, `cleared_at`, `cleared_by_name`), so what
+ * was signed off then reads as ready now. The two "we want to post this"
+ * columns are no longer written and are emptied by the next save.
  */
 export type PostMarks = {
   clearedToPost: boolean;
@@ -151,74 +156,19 @@ export const NO_POST_MARKS: PostMarks = {
   postRequestedByName: null,
 };
 
-export type PostState = 'none' | 'waiting' | 'ok';
-
-export function postState(m: Pick<PostMarks, 'clearedToPost' | 'postRequestedAt'>): PostState {
-  if (m.clearedToPost) return 'ok';
-  return m.postRequestedAt ? 'waiting' : 'none';
+/** The tick a form carried. An unticked box sends nothing, so it comes with a hidden `has_ready` field. */
+export function readyFromForm(get: (name: string) => unknown): boolean | undefined {
+  return get('has_ready') === '1' ? get('ready') === 'on' : undefined;
 }
 
-/** What a save asked for. A tick that was not on the form is left out, and left alone. */
-export type PostAsk = { wants?: boolean; cleared?: boolean };
-
-export type MediaRole = 'admin' | 'staff';
-
-/**
- * The ticks a form carried. An unticked box sends nothing, so each box comes
- * with a hidden `has_…` field saying it was shown. The sign-off is read only
- * from an admin.
- */
-export function postAskFromForm(get: (name: string) => unknown, role: MediaRole): PostAsk {
-  const ask: PostAsk = {};
-  if (get('has_wants') === '1') ask.wants = get('wants') === 'on';
-  if (role === 'admin' && get('has_cleared') === '1') ask.cleared = get('cleared') === 'on';
-  return ask;
+/** The marks after a save. `ready` undefined = the tick was not on the form, so nothing changes. */
+export function readyMarks(current: PostMarks, byName: string, ready: boolean | undefined, now: Date): PostMarks {
+  if (ready === undefined || ready === current.clearedToPost) return current;
+  return ready ? { ...NO_POST_MARKS, clearedToPost: true, clearedAt: now, clearedByName: byName } : { ...NO_POST_MARKS };
 }
 
-/**
- * The marks after a save.
- * - "We want to post this" is anyone's to set or take back, until it is signed off.
- * - The sign-off is an admin's alone; from anyone else it changes nothing.
- * - An admin taking a sign-off back also drops the request, so the item does
- *   not go back on the waiting list.
- */
-export function nextPostMarks(
-  current: PostMarks,
-  by: { role: MediaRole; name: string },
-  ask: PostAsk,
-  now: Date,
-): PostMarks {
-  const next = { ...current };
-  if (ask.wants !== undefined && !current.clearedToPost) {
-    if (ask.wants && !current.postRequestedAt) {
-      next.postRequestedAt = now;
-      next.postRequestedByName = by.name;
-    } else if (!ask.wants && current.postRequestedAt) {
-      next.postRequestedAt = null;
-      next.postRequestedByName = null;
-    }
-  }
-  if (ask.cleared !== undefined && by.role === 'admin') {
-    if (ask.cleared && !current.clearedToPost) {
-      next.clearedToPost = true;
-      next.clearedAt = now;
-      next.clearedByName = by.name;
-    } else if (!ask.cleared && current.clearedToPost) {
-      return { ...NO_POST_MARKS };
-    }
-  }
-  return next;
-}
-
-/** The line under a tile's details: where the item stands. */
-export function postStateWords(m: PostMarks): string {
-  const state = postState(m);
-  if (state === 'ok') {
-    return m.clearedByName ? `OK to post. Signed off by ${m.clearedByName}.` : 'OK to post.';
-  }
-  if (state === 'waiting') {
-    const who = m.postRequestedByName ? `${m.postRequestedByName} wants this posted.` : 'Marked to post.';
-    return `${who} Waiting for an admin to sign it off.`;
-  }
-  return 'Not marked for posting.';
+/** The line under a tile's details. */
+export function readyWords(m: Pick<PostMarks, 'clearedToPost' | 'clearedByName'>): string {
+  if (!m.clearedToPost) return 'Not marked ready to post.';
+  return m.clearedByName ? `Ready to post. Marked by ${m.clearedByName}.` : 'Ready to post.';
 }

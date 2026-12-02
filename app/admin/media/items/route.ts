@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { getSessionFromCookies } from '@/lib/auth';
-import { NO_POST_MARKS, checkUpload, cleanNote, isKeyFor, isUuid, nextPostMarks, thumbKey } from '@/lib/media/rules';
+import { NO_POST_MARKS, checkUpload, cleanNote, isKeyFor, isUuid, readyMarks, thumbKey } from '@/lib/media/rules';
 import { mediaStorage, removeStored, storedSize } from '@/lib/media/storage';
 import { addMedia } from '@/lib/media/store';
 
@@ -55,13 +55,8 @@ export async function POST(req: NextRequest) {
     height: dimension(b?.height, 20000),
     durationSec: check.kind === 'video' ? dimension(b?.durationSec, 6 * 60 * 60) : null,
     note: cleanNote(b?.note),
-    // The sign-off counts only from an admin; anyone else's tick is the ask.
-    ...nextPostMarks(
-      NO_POST_MARKS,
-      { role: session.role, name: session.name || session.email },
-      { wants: b?.wants === true, cleared: b?.cleared === true },
-      new Date(),
-    ),
+    // The line's own "Ready to post" tick, from whoever added it.
+    ...readyMarks(NO_POST_MARKS, session.name || session.email, b?.ready === true, new Date()),
     uploadedBy: session.uid,
     uploadedByName: session.name || session.email,
   });

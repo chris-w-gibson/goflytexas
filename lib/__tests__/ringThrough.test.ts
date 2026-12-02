@@ -11,8 +11,11 @@ import {
   ringOutcome,
   ringRoom,
   ringThroughMode,
+  quietWindow,
+  quietWords,
   ringThroughNote,
   ringThroughOpen,
+  ringThroughQuiet,
   ringThroughPageWords,
   ringThroughTimeoutSec,
   ringThroughWhisperLine,
@@ -41,11 +44,43 @@ describe('the switch', () => {
   });
 
   it('rings nobody outside business hours unless told to ring at any hour', () => {
-    const night = new Date('2026-12-01T04:00:00Z'); // 10 PM Central
+    const evening = new Date('2026-12-01T02:00:00Z'); // 8 PM Central
     expect(ringThroughOpen('business_hours', now, {})).toBe(true);
-    expect(ringThroughOpen('business_hours', night, {})).toBe(false);
-    expect(ringThroughOpen('always', night, {})).toBe(true);
+    expect(ringThroughOpen('business_hours', evening, {})).toBe(false);
+    expect(ringThroughOpen('always', evening, {})).toBe(true);
     expect(ringThroughOpen('off', now, {})).toBe(false);
+  });
+
+  // Jim 2026-12-01: "kill call transfers from AI between the hours of 9:00 PM and 7:00 AM".
+  describe('the quiet hours', () => {
+    const central = (hhmm: string) => new Date(`2026-12-02T${hhmm}:00-06:00`);
+
+    it('rings nobody from 9 PM until 7 AM Central, even when told to ring at any hour', () => {
+      const at = ['20:59', '21:00', '23:30', '02:00', '06:59', '07:00'];
+      expect(at.map((t) => ringThroughOpen('always', central(t), {}))).toEqual([true, false, false, false, false, true]);
+      expect(at.map((t) => ringThroughQuiet(central(t), {}))).toEqual([false, true, true, true, true, false]);
+    });
+
+    it('takes other hours from the setting, and a typo keeps the default instead of opening the night', () => {
+      expect(quietWindow({})).toBe('21:00-07:00');
+      expect(quietWindow({ VOICE_RING_THROUGH_QUIET: '22:30-06:00' })).toBe('22:30-06:00');
+      expect(quietWindow({ VOICE_RING_THROUGH_QUIET: '9pm to 7am' })).toBe('21:00-07:00');
+      expect(ringThroughOpen('always', central('22:00'), { VOICE_RING_THROUGH_QUIET: '22:30-06:00' })).toBe(true);
+      expect(ringThroughOpen('always', central('22:00'), { VOICE_RING_THROUGH_QUIET: '9pm to 7am' })).toBe(false);
+    });
+
+    it('can be switched off', () => {
+      expect(quietWindow({ VOICE_RING_THROUGH_QUIET: 'off' })).toBeNull();
+      expect(ringThroughOpen('always', central('23:30'), { VOICE_RING_THROUGH_QUIET: 'off' })).toBe(true);
+    });
+
+    it('says the hours the way a person would', () => {
+      expect([quietWords('21:00-07:00'), quietWords('22:30-06:00'), quietWords('00:00-12:00')]).toEqual([
+        '9 PM and 7 AM',
+        '10:30 PM and 6 AM',
+        '12 AM and 12 PM',
+      ]);
+    });
   });
 
   it('rings each person about twelve seconds, kept inside sensible bounds', () => {
@@ -161,6 +196,15 @@ describe('what the assistant is told each turn', () => {
     expect(ringThroughNote({ kind: 'unavailable' })).toContain('do not use reach_team');
   });
 
+  it('in the quiet hours is told to say no one is available and that a message is being sent', () => {
+    const note = ringThroughNote({ kind: 'quiet', between: quietWords('21:00-07:00') });
+    expect(note).toContain('between 9 PM and 7 AM');
+    expect(note).toContain('do not use reach_team');
+    expect(note).toContain('no one is available to take a call at this hour');
+    expect(note).toContain('a message is being sent to the team');
+    expect(note).toContain('Do not promise a time');
+  });
+
   it('keeps talking while it rings and does not ring twice', () => {
     const note = ringThroughNote({ kind: 'state', state: start });
     expect(note).toContain('ringing right now');
@@ -271,5 +315,15 @@ describe('what the admin pages say', () => {
     expect(on[2]).toBe('No cell saved, so cannot be rung: Kristen.');
     const nobody = ringThroughPageWords({ mode: 'always', open: true, plan: [], noCell: ['Mark King'], seconds: 12 });
     expect(nobody[0]).toContain('cannot be put through yet');
+  });
+
+  it('On call says when nobody is rung at night, and blames business hours only in that mode', () => {
+    const night = ringThroughPageWords({ mode: 'always', open: false, plan: [mark], noCell: [], seconds: 12, quiet: '21:00-07:00' });
+    expect(night).toEqual([
+      expect.stringContaining('rings Mark King (12 seconds each)'),
+      'Between 9 PM and 7 AM nobody is rung on any day: the assistant says no one is available to take a call and that a message is being sent to the team.',
+    ]);
+    const noQuiet = ringThroughPageWords({ mode: 'always', open: true, plan: [mark], noCell: [], seconds: 12, quiet: null });
+    expect(noQuiet).toHaveLength(1);
   });
 });

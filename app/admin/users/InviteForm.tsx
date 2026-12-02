@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
+import { PhoneInput } from '@/components/PhoneInput';
 import { inviteUserAction, type InviteState } from './actions';
 
 const initialState: InviteState = {};
@@ -22,9 +23,13 @@ function SubmitButton() {
 export function InviteForm() {
   const [state, formAction] = useFormState(inviteUserAction, initialState);
   const formRef = useRef<HTMLFormElement>(null);
+  const [sent, setSent] = useState(0);
   // Cleared only once the invite went out: a refused cell or email keeps what was typed.
+  // The cell box holds its own text, so it starts over on a new key.
   useEffect(() => {
-    if (state.success) formRef.current?.reset();
+    if (!state.success) return;
+    formRef.current?.reset();
+    setSent((n) => n + 1);
   }, [state]);
 
   return (
@@ -55,10 +60,9 @@ export function InviteForm() {
           placeholder="Email"
           className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
         />
-        <input
-          type="tel"
+        <PhoneInput
+          key={sent}
           name="phone"
-          maxLength={30}
           placeholder="Cell (optional)"
           aria-label="Cell (optional)"
           className="border border-slate-300 rounded-lg px-3 py-2 text-sm"

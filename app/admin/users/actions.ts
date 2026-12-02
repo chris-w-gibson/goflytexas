@@ -15,6 +15,7 @@ import {
 import { sendPasswordResetEmail, sendUserInvite } from '@/lib/email';
 import { redirect } from 'next/navigation';
 import { checkCell } from '@/lib/userPhone';
+import { formatPhoneDisplay } from '@/lib/voice/phone';
 import { checkInvite } from '@/lib/userInvite';
 import { tooSoon } from '@/lib/passwordResetNotice';
 import { reservedNumbers } from '@/lib/voice/twilio';
@@ -117,15 +118,19 @@ export async function sendPasswordResetAction(formData: FormData) {
   redirect(back(sent ? 'sent' : 'failed'));
 }
 
-/** An admin keeps each person's cell. A number that cannot be stored sends the page back with the reason. */
-export async function saveUserCellAction(formData: FormData) {
+export type CellSave = { ok: true; shown: string } | { ok: false; error: string };
+
+/**
+ * An admin keeps each person's cell. Called by the box itself when it is left
+ * (`CellBox`), so it answers with what was stored or why nothing was.
+ */
+export async function saveUserCell(id: string, typed: string): Promise<CellSave> {
   await requireAdmin();
-  const id = String(formData.get('id') ?? '');
-  const target = id ? await getUserById(id) : undefined;
-  if (!target) return;
-  const check = checkCell(formData.get('phone'), reservedNumbers());
-  if (!check.ok) redirect(`/admin/users?cell=${encodeURIComponent(id)}&why=${encodeURIComponent(check.error)}`);
-  await db.update(users).set({ phone: check.phone, updatedAt: new Date() }).where(eq(users.id, id));
+  const target = typeof id === 'string' && id ? await getUserById(id) : undefined;
+  if (!target) return { ok: false, error: 'That person is no longer on the list.' };
+  const check = checkCell(typed, reservedNumbers());
+  if (!check.ok) return check;
+  await db.update(users).set({ phone: check.phone, updatedAt: new Date() }).where(eq(users.id, target.id));
   revalidatePath('/admin/users');
-  redirect('/admin/users');
+  return { ok: true, shown: formatPhoneDisplay(check.phone) ?? '' };
 }

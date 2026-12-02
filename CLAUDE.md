@@ -180,15 +180,16 @@ for media content… users drop their content in a general media tab".
   in the shape the sign route issues for that item (`isKeyFor`).
 - Thumbnails are made in the browser (a 640 px JPEG; a frame for a video) and stored beside the
   file as `<id>.thumb.jpg`. A HEIC picked on a desktop gets no thumbnail and shows its file name.
-- `cleared_to_post` ("OK to post") is the admin's sign-off (Jim 11/27, GFT-1127-04). Anything
-  that drafts or publishes posts reads only rows with it on. Anyone signed in can tick "We want
-  to post this" (`post_requested_at`, `post_requested_by_name`), which puts the item on the
-  "Waiting for sign-off" filter; only an admin's save or upload sets the sign-off
-  (`cleared_at`, `cleared_by_name`). The rule is `nextPostMarks` in `lib/media/rules.ts`, and
-  `postAskFromForm` never reads the sign-off from a staff session. An admin taking a sign-off
-  back also drops the ask. Items ticked before 11/29 keep the tick with no name. Nothing tells
-  the admins that an item is waiting; they see the count on the filter. Migration
-  `drizzle/0016_media_post_request.sql`.
+- **"Ready to post" is a plain tick anyone signed in sets (Jim 12/1, undoing the 11/29 sign-off:
+  "any media placed in here is for use in social media so I would like to remove this").** No
+  consent tick, no admin sign-off, no "Waiting for sign-off" list. The mark lives in the columns
+  the sign-off used (`cleared_to_post`, `cleared_at`, `cleared_by_name`), so what was signed off
+  reads as ready; `post_requested_*` is no longer written. Rules: `readyMarks`, `readyFromForm`,
+  `readyWords` in `lib/media/rules.ts`. Anything that drafts posts still reads only rows with it
+  on. **The uploader lists each picked file as its own line** with its own "Who or what is in
+  this one?" and its own "Ready to post" tick, and sends nothing until "Add N files to the
+  library" is pressed (Jim: both "per line if multiple items are added at one time"). What Jim
+  meant by a "made ready" tick was read as this one; he was not asked first.
 - Development: `MEDIA_LOCAL_DIR` stands in for the bucket through `/admin/media/local`, only
   when `NODE_ENV` is not production.
 - Migrations `drizzle/0009_on_call.sql` and `drizzle/0010_media_library.sql` are hand-applied
@@ -204,6 +205,14 @@ for media content… users drop their content in a general media tab".
 - **`LEAD_NOTIFY_EMAILS` is unset on production since 11/23 (GFT-1122-11):** lead emails go to
   `ADMIN_EMAIL` (`info@goflytexas.com`) only. `railway variable delete` did not restart the
   service; a `railway redeploy --service goflytexas` was needed for the change to take effect.
+
+- **A phone lead's email carries the whole conversation under the summary (Jim 12/1: "having it in
+  the email is more likely to be used" than a link).** `transcriptHtml` in `lib/email.ts`: every
+  line that was said, "Caller:" and "Assistant:" (or the name of the person who answered), after
+  the buttons so they stay near the top. Past `EMAIL_TRANSCRIPT_MAX_CHARS` (30,000) it stops and
+  links to the call page, because Gmail clips a message near 100 KB. A website lead has no
+  conversation and gets nothing; a website chat is not attached to a lead today.
+  `lib/__tests__/leadEmailTranscript.test.ts`.
 
 ## The lead rotation (2026-11-23, GFT-1122-01/02/03/08)
 
@@ -272,6 +281,18 @@ did with it".
 - **A cell on each user (`users.phone`, migration `0013`).** An admin keeps it on the Users page
   (`checkCell`: ten-digit US number, never one of our own lines). Nothing reads it yet: it is
   there for lead texts and for ringing a person through.
+- **A cell saves when its box is left, and the phone boxes write their own dashes (Jim 12/1: "The User
+  phone numbers are not saving", and "format the phone number boxes").** Nothing was broken: the
+  request log showed no Save cell press had ever reached the server (the four posts that evening were
+  invites), and a save driven on the live page stored and cleared a number. Numbers had been typed and
+  the small button never pressed. `app/admin/users/CellBox.tsx` saves on blur through `saveUserCell`
+  (which answers with what was stored or why nothing was) and prints "Saved", "Removed" or "Not
+  saved. …" beside the box; the button is still there. "Invite a user" takes an optional cell
+  (`lib/userInvite.ts` `checkInvite`: a cell that cannot be stored refuses the invite before anyone
+  is created or emailed, and a refused invite keeps what was typed). `components/PhoneInput.tsx` +
+  `lib/phoneTyping.ts` format as `817-555-0142` while typing, on the invite form and on + Add lead;
+  that box holds its own text, so a form `reset()` does not empty it: give it a new `key`. A box that
+  needs a button press to keep what was typed must say so, or save by itself.
 - **Texting is not built and cannot deliver yet.** The Twilio account holds an approved
   sole-proprietor brand whose only campaign FAILED (January 2026, on the 817 number); every text
   it has sent came back undelivered (30034 unregistered, 30032 toll-free not verified). Lead
@@ -305,6 +326,13 @@ is calling and presses 1; "it skips them if they didn't answer the phone".
   model check; **it has never taken a live call.** Switch it on only for a test call with a real
   phone, and only after cells are saved on Users (nobody had one on 11/27) and a second person is
   in the rotation.
+- **Nobody is rung between 9 PM and 7 AM Central, whatever the mode (Jim 12/1: "kill call transfers
+  from AI between the hours of 9:00 PM and 7:00 AM").** `ringThroughQuiet` / `quietWindow`
+  (`VOICE_RING_THROUGH_QUIET`, default `21:00-07:00`; `off` removes it; a value that is not a window
+  keeps the default, so a typo cannot open the night). `ringThroughOpen` is false inside it, and the
+  assistant's per-turn note (`kind: 'quiet'`) has it say no one is available to take a call at this
+  hour and that a message is being sent to the team, then flag the callback as usual. The On call
+  page prints the window. Like the rest of ring-through it has unit tests only.
 - **How the call moves.** The caller's Twilio call is bridged to the assistant's number. On each
   turn the assistant's request (`/api/voice/llm/chat/completions`) carries the caller's number,
   which finds the live Twilio row (`liveAiCall`). The assistant is always given the `reach_team`
@@ -324,10 +352,14 @@ is calling and presses 1; "it skips them if they didn't answer the phone".
 - **Who is rung:** the next two people coming up in the rotation who are working today and have a
   cell on their user (`ringCandidates` + `chooseRingPlan`). No cell = cannot be rung, and is not
   counted as having missed anything.
-- **The lead (`processStoredCall`).** Taken: the lead is that person's (`giveLeadTo`) and the list
-  moves on from them, so whoever was rung first is skipped. Nobody took it: everyone rung is
-  skipped and the lead goes to the next person after them (`nextUpSkipping`); when that leaves
-  nobody, the usual next person gets it. The caller left while it rang: handed out as usual.
+- **The lead (`processStoredCall`), by Jim's 12/1 text, which replaced the 11/27 rule.** Taken by
+  the person whose turn it was: that was their turn and the list moves on. Taken by anyone else
+  (the one who was up did not pick up): the list does not move, so that person is still next, and
+  the one who took the call owes a turn and is passed over when the list reaches them
+  (`afterTakenCall`, `nextUpOwing` in `lib/rotation.ts`; the debts are `rotation_state.owed_skips`,
+  a user id once per turn owed; the On call page prints who is passed over). Nobody took it: the
+  lead goes to the person whose turn it was, like any other lead. The caller left while it rang:
+  handed out as usual. Migration `drizzle/0017_owed_turns.sql`.
 - **Two emails when a person takes it:** first the assistant's part ("Call put through", to that
   person), then, when the recording is transcribed, the "Answered by" notes, which for a
   ring-through go to that person and not the shared inbox.
@@ -430,3 +462,33 @@ it?… they're just going to see GoFly Texas was calling… and then it'll pull 
   the legal entity's name had not been confirmed when the pages were written.
 - Not done: consent wording beside the phone field on the contact form (the registration may ask
   for it), and the registration itself.
+
+## Jim's 12/1 Teams list (after that day's meeting)
+
+- **Soft leads.** A caller who got their answers from the assistant and said they do not want a
+  call back (`noCallback` in the call extraction, true only on the caller's own words) is filed
+  with `leads.soft` and handed out by `handOutSoftLead`: the same people in the same order, with
+  its own place in the list (`rotation_state.soft_last_user_id` / `soft_last_position`), so it
+  never uses a turn for a regular lead. The email's subject starts "Soft lead" and says so in the
+  body; the leads list and the lead sheet carry a "Soft" mark. A caller who asked for a person, a
+  repeat caller and a call a person answered are never soft. Migration `0017`, hand-applied like
+  0006-0016 **before** the deploy: every read of `leads` and `rotation_state` names the new columns.
+- **"I've reached out"** is outlined in blue on the lead email and solid green inside the blue
+  outline on an email for a call the person already took (`REACHED_OUT_OPEN_STYLE` /
+  `REACHED_OUT_DONE_STYLE`). A sent email cannot change after a click, so the green state is on
+  `/ack` (the mark at the top once the lead has been reached). `/ack` asks four things, all
+  optional: where it left off, the next step, the follow-up plan, whether they are booked
+  (`FOLLOW_THROUGH`, `composeReachedOutNote` in `lib/outcomes.ts`); each answer is a line of the
+  note on the lead sheet.
+- **Suggestions take a pasted picture** (a screen clip or a copied photo, pasted anywhere in the
+  form); a file picked with the button wins over a pasted one. One picture per suggestion, as before.
+- **The number our outgoing calls show** (ringing a person through, a callback through our line)
+  is `outgoingCallerId`: `VOICE_OUTGOING_CALLER_ID` when set, else the Twilio number. Jim wants the
+  GoFlyTexas number there. Set it only after that number is a verified caller ID in Twilio (it
+  lives at Grasshopper): Twilio refuses a call from a number it has not verified, and the ring
+  would fail.
+- **A text to the person a lead went to** (`lib/leadText.ts`, off unless `LEAD_TEXT=on`): "GoFlyTexas:
+  you have a new lead in your email." to the cell on their user, after the email, never with lead
+  details, never to someone who just took the caller. It cannot deliver until the texting
+  registration is approved; a failed text is logged and touches nothing else.
+

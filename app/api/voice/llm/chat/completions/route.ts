@@ -12,7 +12,10 @@ import {
   chooseRingPlan,
   ringThroughMode,
   ringThroughNote,
+  quietWindow,
+  quietWords,
   ringThroughOpen,
+  ringThroughQuiet,
   spokenName,
   trustedControlUrl,
   type RingNoteView,
@@ -120,6 +123,8 @@ async function ringTurn(callerE164: string | null, now: Date): Promise<RingTurn 
       const tried = live.state.state === 'ringing' || live.state.state === 'missed';
       return { parentSid: live.parentSid, view: tried ? { kind: 'state', state: live.state } : { kind: 'unavailable' }, plan: [] };
     }
+    const quiet = ringThroughQuiet(now) ? quietWindow() : null;
+    if (quiet) return { parentSid: live.parentSid, view: { kind: 'quiet', between: quietWords(quiet) }, plan: [] };
     const plan = ringThroughOpen(mode, now)
       ? chooseRingPlan(await ringCandidates(now), { reserved: reservedNumbers(), caller: callerE164 })
       : [];
