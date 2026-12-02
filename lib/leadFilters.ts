@@ -65,3 +65,16 @@ export function subscriptionLabel(lead: { unsubscribed: boolean }): 'Subscribed'
 export function isArchived(lead: { archivedAt: Date | null }): boolean {
   return lead.archivedAt !== null && lead.archivedAt !== undefined;
 }
+
+/**
+ * The digits to match a phone on, when the search is nothing but a phone number
+ * (or the start of one): "(940) 905", "940-905-3090", "+1 940 905 3090". Null
+ * for a name, an email, or fewer than three digits.
+ */
+export function phoneSearchDigits(q: string | undefined): string | null {
+  const typed = (q ?? '').trim();
+  if (!typed || !/^[\d\s().+-]+$/.test(typed)) return null;
+  let digits = typed.replace(/\D/g, '');
+  if (digits.length === 11 && digits.startsWith('1')) digits = digits.slice(1);
+  return digits.length >= 3 && digits.length <= 10 ? digits : null;
+}

@@ -1,7 +1,8 @@
-import { and, desc, eq, gt, ilike, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, ilike, isNotNull, isNull, lte, notInArray, or, sql } from 'drizzle-orm';
 import { db } from './db';
 import { emailEvents, leadNotes, leads, type Lead, type NewLead } from './db/schema';
 import { NON_SALES_INTERESTS } from '@/lib/constants';
+import { phoneSearchDigits } from './leadFilters';
 import {
   dueFollowupStep,
   FOLLOWUP_MAX_AGE_DAYS,
@@ -39,7 +40,17 @@ export async function listLeads(opts?: {
   else if (opts?.owner) conds.push(eq(leads.ownerId, opts.owner));
   if (opts?.q) {
     const like = `%${opts.q.replace(/[%_\\]/g, '\\$&')}%`;
-    conds.push(or(ilike(leads.name, like), ilike(leads.email, like), ilike(leads.phone, like)));
+    // A number is printed as (940) 905-3090 and stored as 940-905-3090, so a
+    // search that is only a phone number is matched on its digits.
+    const digits = phoneSearchDigits(opts.q);
+    conds.push(
+      or(
+        ilike(leads.name, like),
+        ilike(leads.email, like),
+        ilike(leads.phone, like),
+        ...(digits ? [sql`regexp_replace(coalesce(${leads.phone}, ''), '\\D', '', 'g') like ${`%${digits}%`}`] : []),
+      ),
+    );
   }
   return db
     .select()
@@ -140,6 +151,67 @@ export async function markContactedByToken(token: string): Promise<Lead | undefi
   const lead = await getLeadByContactToken(token);
   if (!lead) return undefined;
   return markContacted(lead.id);
+}
+
+/**
+ * Set or clear the time to follow a lead up (Jim 2026-12-02). A new time starts
+ * with its reminder unsent.
+ */
+export async function setFollowUp(id: string, at: Date | null, by: string | null): Promise<void> {
+  await db
+    .update(leads)
+    .set({ followUpAt: at, followUpSetBy: at ? by : null, followUpRemindedAt: null, updatedAt: new Date() })
+    .where(eq(leads.id, id));
+}
+
+/** Leads whose follow-up time is at or before `until` and whose reminder has not gone out. Archived = settled, skipped. */
+export async function findDueFollowUps(until: Date, limit = 50): Promise<Lead[]> {
+  return db
+    .select()
+    .from(leads)
+    .where(
+      and(
+        isNotNull(leads.followUpAt),
+        lte(leads.followUpAt, until),
+        isNull(leads.followUpRemindedAt),
+        isNull(leads.archivedAt),
+      ),
+    )
+    .orderBy(leads.followUpAt)
+    .limit(limit);
+}
+
+/**
+ * Take one reminder to send: true for exactly one caller, and only while the
+ * time it was read with still stands (a person who moved the reminder a moment
+ * ago is not mailed for the old time).
+ */
+export async function claimFollowUpReminder(id: string, at: Date, now: Date): Promise<boolean> {
+  const rows = await db
+    .update(leads)
+    .set({ followUpRemindedAt: now })
+    .where(and(eq(leads.id, id), eq(leads.followUpAt, at), isNull(leads.followUpRemindedAt)))
+    .returning({ id: leads.id });
+  return rows.length > 0;
+}
+
+/** The email did not go: put the reminder back so the next sweep tries again. */
+export async function releaseFollowUpReminder(id: string, claimedAt: Date): Promise<void> {
+  await db
+    .update(leads)
+    .set({ followUpRemindedAt: null })
+    .where(and(eq(leads.id, id), eq(leads.followUpRemindedAt, claimedAt)));
+}
+
+/** The newest note on a lead, for the reminder email ("where it stood"). */
+export async function latestLeadNote(leadId: string): Promise<{ authorName: string; body: string; createdAt: Date } | undefined> {
+  const [row] = await db
+    .select({ authorName: leadNotes.authorName, body: leadNotes.body, createdAt: leadNotes.createdAt })
+    .from(leadNotes)
+    .where(eq(leadNotes.leadId, leadId))
+    .orderBy(desc(leadNotes.createdAt))
+    .limit(1);
+  return row;
 }
 
 /**

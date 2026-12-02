@@ -47,3 +47,18 @@ describe('composeReachedOutNote', () => {
     expect(composeReachedOutNote([], {}, ' ')).toBe('Marked as reached out.');
   });
 });
+
+// Jim 2026-12-02: a follow-up reminder set with the touch is written on the lead too.
+describe('a reminder on the reached-out note', () => {
+  it('is the last line, after where it stands', () => {
+    expect(composeReachedOutNote(['voicemail'], { plan: 'Call Thursday' }, '', 'Thu, Dec 3, 2:00 PM')).toBe(
+      'Called and left a voicemail\nFollow-up plan: Call Thursday\nFollow-up reminder: Thu, Dec 3, 2:00 PM',
+    );
+  });
+
+  it('stands alone when nothing else was entered, and adds nothing when none was set', () => {
+    expect(composeReachedOutNote([], {}, '', 'Thu, Dec 3, 2:00 PM')).toBe('Follow-up reminder: Thu, Dec 3, 2:00 PM');
+    expect(composeReachedOutNote(['phone'], {}, '', null)).toBe('Made contact by phone');
+  });
+});
+

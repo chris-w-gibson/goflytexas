@@ -1,6 +1,7 @@
 import { createManualLeadAction } from '@/app/admin/actions';
 import { FLIGHT_INTERESTS } from '@/lib/constants';
 import { PhoneInput } from '@/components/PhoneInput';
+import { PHONE_PLACEHOLDER, PHONE_TYPED_PATTERN } from '@/lib/phoneTyping';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,12 +22,12 @@ export default function NewLeadPage() {
           <PhoneInput
             id="phone"
             name="phone"
-            pattern="\d{3}-\d{3}-\d{4}"
-            placeholder="940-905-3090"
-            title="Ten digits. The dashes are added for you."
+            pattern={PHONE_TYPED_PATTERN}
+            placeholder={PHONE_PLACEHOLDER}
+            title="Ten digits. The brackets and the dash are added for you."
             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
           />
-          <p className="mt-1 text-xs text-slate-500">Ten digits. The dashes are added for you.</p>
+          <p className="mt-1 text-xs text-slate-500">Ten digits. The brackets and the dash are added for you.</p>
         </div>
 
         <div>

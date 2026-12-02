@@ -13,6 +13,8 @@ import { flightInterestLabel } from '@/lib/constants';
 import { whatTheyDid } from '@/lib/rotation';
 import { lastHumanNotes, ownerNames } from '@/lib/rotationStore';
 import { centralDate } from '@/lib/centralTime';
+import { showPhone } from '@/lib/voice/phone';
+import { followUpState } from '@/lib/followUpReminder';
 
 export const dynamic = 'force-dynamic';
 
@@ -183,7 +185,7 @@ export default async function LeadsPage({
                   </td>
                   <td className="px-3 py-2 text-slate-600">
                     <div>{l.email ?? <span className="text-slate-400">no email</span>}</div>
-                    <div className="text-xs text-slate-500">{l.phone ?? '—'}</div>
+                    <div className="text-xs text-slate-500">{showPhone(l.phone, '—')}</div>
                   </td>
                   <td className="px-3 py-2 text-slate-600">{l.flightInterest ? flightInterestLabel(l.flightInterest) : '—'}</td>
                   <td className="px-3 py-2 text-slate-600">
@@ -254,15 +256,35 @@ function FollowThroughCell({
   lead,
   note,
 }: {
-  lead: { status: string; firstContactedAt: Date | null };
+  lead: { status: string; firstContactedAt: Date | null; followUpAt: Date | null };
   note: { authorName: string; body: string } | null;
 }) {
   const did = whatTheyDid({ status: lead.status, firstContactedAt: lead.firstContactedAt, lastNote: note });
-  if (!did.done) return <span className="text-xs text-slate-400">{did.text}</span>;
+  // Jim 2026-12-02: a follow-up reminder set on the reached-out page shows here,
+  // red once its time has come.
+  const f = followUpState(lead.followUpAt, new Date());
+  const followUp =
+    f.kind === 'none' ? null : (
+      <span
+        data-testid="lead-follow-up"
+        className={`block text-xs ${f.kind === 'due' ? 'font-semibold text-red-700' : 'text-sky-800'}`}
+      >
+        {f.kind === 'due' ? `Follow-up was due ${f.words}` : `Follow up ${f.words}`}
+      </span>
+    );
+  if (!did.done) {
+    return (
+      <>
+        <span className="text-xs text-slate-400">{did.text}</span>
+        {followUp}
+      </>
+    );
+  }
   return (
     <span className="text-xs text-slate-700">
       {did.text}
       {did.who ? <span className="block text-slate-400">{did.who}</span> : null}
+      {followUp}
     </span>
   );
 }

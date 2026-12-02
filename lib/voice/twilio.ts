@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { formatPhoneDisplay, toE164 } from './phone';
+import { leadPhoneKey, toE164 } from './phone';
 
 /** Loose env shape so tests can pass plain objects. */
 export type Env = Record<string, string | undefined>;
@@ -304,7 +304,7 @@ export function whisperLine(h: CallerHistory, fromE164: string | null, now: Date
     const about = interest ? ` about ${interest}` : '';
     return `GoFlyTexas call, repeat caller${about}. Press 1 to accept.`;
   }
-  const display = formatPhoneDisplay(fromE164);
+  const display = leadPhoneKey(fromE164);
   if (!display) return 'GoFlyTexas call, caller ID withheld. Press 1 to accept.';
   return `GoFlyTexas call from ${display.split('-').join(' ')}. Press 1 to accept.`;
 }

@@ -178,7 +178,7 @@ describe('what goes on the lead', () => {
 
   it('one line for the Calls page', () => {
     expect(callbackWords({ staffName: 'Mark King', toNumber: '+18175550142' })).toBe(
-      'Callback by Mark King to 817-555-0142, through our line.',
+      'Callback by Mark King to (817) 555-0142, through our line.',
     );
     expect(callbackWords({ staffName: null, toNumber: null })).toBe('Callback by the team, through our line.');
   });

@@ -492,3 +492,43 @@ it?… they're just going to see GoFly Texas was calling… and then it'll pull 
   details, never to someone who just took the caller. It cannot deliver until the texting
   registration is approved; a failed text is logged and touches nothing else.
 
+
+## Jim's 12/2 tweaks (Teams, after the 12/1 pictures)
+
+- **One phone shape everywhere: `(940) 905-3090`** (Jim: "all phone number formats universal on
+  everything… (XXX) XXX-XXXX"). This replaces the `817-555-0142` typing shape from 12/1.
+  `formatPhoneDisplay` / `showPhone` / `telHref` in `lib/voice/phone.ts` print it (leads list, lead
+  sheet, calls, users, ring order, the reached-out and call-back pages, the CSV, every email and
+  subject); `formatPhoneTyping` in `lib/phoneTyping.ts` writes it in every box (contact form,
+  discovery form, chat widget, + Add lead, invite, cell, ring order). The closing bracket and the
+  dash arrive with the digit after them, so a backspace never sticks on punctuation.
+  **What is stored did not change:** a lead's phone is still `XXX-XXX-XXXX` (`leadPhoneKey`), the key
+  the phone pipeline matches repeat callers on, and a user's cell is still `+1…`. Never print a
+  stored phone directly, and never look a lead up by the printed shape. `leadInputSchema` takes any
+  ten-digit shape and stores the key (a page loaded before the change still sends dashes). A search
+  that is only a phone number is matched on its digits (`phoneSearchDigits`).
+- **Lead email:** no "Read the transcript" link when the conversation is printed in the email (it
+  stays when there is no conversation to print; the recording link stays). The interest has its own
+  first row, "Interested in". The line under "I've reached out" is `REACHED_OUT_NOTE`.
+- **Quick answers in the email (`quickAnswersHtml`, `QUICK_ANSWERS`).** Jim asked for the
+  follow-through to be "captured in the email". An email cannot hold boxes to type in (Gmail and
+  Outlook drop form fields), so the answers are links: Made contact, Left a voicemail, Sent a text,
+  Sent an email. Each opens `/ack?token=…&did=<outcome>` with that box ticked. A link only shows
+  the form and nothing is recorded until Save, so a mail scanner opening them records nothing.
+  `/ack` needs no sign-in and never did; it now says so.
+- **Follow-up reminder ("just like the iPhone follow up").** On `/ack`: Later today (three hours
+  on, offered until it would land after 7 PM), Tomorrow morning (9 AM), Tomorrow afternoon (2 PM),
+  Next week, Next month, or a picked day and time, all Central. Rules are pure in
+  `lib/followUpReminder.ts` (`remindChoices`, `remindPlan`, `followUpAfterTouch`); the time lives on
+  `leads.follow_up_at` with `follow_up_set_by` and `follow_up_reminded_at` (migration `0018`,
+  hand-applied like 0006-0017 **before** the deploy: every read of `leads` names the columns). It is
+  written into the note too. Logging a touch after the time has come clears it unless a new one is
+  picked; a time still ahead is kept. The leads list and the lead sheet print it, red once due.
+- **The reminder email** (`sendFollowUpReminder`, `lib/followUpSweep.ts`,
+  `/api/cron/lead-reminders`) goes to whoever holds the lead (the shared inbox when nobody does),
+  with the last note as "Where it stood" and the same button. It rides the hourly `voice-sweep`
+  GitHub workflow as a second step (a separate 15-minute schedule would use the repo's Actions
+  minutes), and each run sends what is due within the next hour (`REMIND_LOOKAHEAD_MINUTES`), so a
+  reminder arrives up to an hour before its time and not after it. A reminder is claimed before its
+  email is sent and released when the email fails. Archived leads are not reminded.
+- Not done: the same phone shape in EnviroLink ("all apps"); an "add to my phone's calendar" file.

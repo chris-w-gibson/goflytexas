@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { leads } from '@/lib/db/schema';
 import { getSessionFromCookies } from '@/lib/auth';
 import { ownerNames } from '@/lib/rotationStore';
+import { showPhone } from '@/lib/voice/phone';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ export async function GET() {
       [
         csvCell(l.name),
         csvCell(l.email),
-        csvCell(l.phone),
+        csvCell(showPhone(l.phone)),
         csvCell(l.flightInterest),
         csvCell(l.preferredContact),
         csvCell(l.status),

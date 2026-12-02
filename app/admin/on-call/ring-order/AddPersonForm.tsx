@@ -3,6 +3,7 @@
 import { useRef } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { addPersonAction, type PersonState } from './actions';
+import { PhoneInput } from '@/components/PhoneInput';
 
 const initialState: PersonState = {};
 
@@ -46,12 +47,10 @@ export function AddPersonForm() {
       </label>
       <label className="text-xs text-slate-600">
         Cell number
-        <input
-          type="tel"
+        <PhoneInput
           name="phone"
           required
-          inputMode="tel"
-          placeholder="940-555-0101"
+          placeholder="(940) 555-0101"
           className="mt-1 block border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 w-44"
         />
       </label>

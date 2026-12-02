@@ -12,6 +12,7 @@ import {
 import { callbackDeps } from '@/lib/voice/callbackDeps';
 import { startCallback } from '@/lib/voice/callbackFlow';
 import { callbackStaff } from '@/lib/voice/callbackStore';
+import { showPhone, telHref } from '@/lib/voice/phone';
 
 // "Call through the GoFlyTexas line" from the lead email (Jim 2026-11-27: the
 // customer sees GoFlyTexas calling and the conversation lands on the lead).
@@ -83,7 +84,7 @@ export default async function CallBackPage({
     <Layout>
       <h1 className="text-2xl font-bold mb-1">Call {lead.name} through the GoFlyTexas line</h1>
       <p className="text-slate-600 text-sm mb-4">
-        {lead.phone ? <span>{lead.phone}</span> : <span>No phone number on this lead</span>}
+        {lead.phone ? <span>{showPhone(lead.phone)}</span> : <span>No phone number on this lead</span>}
         {lead.flightInterest ? <span> · {lead.flightInterest}</span> : null}
       </p>
 
@@ -138,10 +139,10 @@ export default async function CallBackPage({
           )}
           {lead.phone ? (
             <a
-              href={`tel:+1${lead.phone.replace(/\D/g, '').slice(-10)}`}
+              href={telHref(lead.phone) ?? `tel:${lead.phone}`}
               className="inline-block border border-navy-900 text-navy-900 px-5 py-3 rounded-lg font-semibold w-full text-center"
             >
-              Call {lead.phone} from this phone
+              Call {showPhone(lead.phone)} from this phone
             </a>
           ) : null}
         </>

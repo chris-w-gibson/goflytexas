@@ -67,6 +67,11 @@ export const leads = pgTable('leads', {
   // said they do not want a call back. Handed out on its own rotation.
   soft: boolean('soft').notNull().default(false),
   assignedAt: timestamp('assigned_at', { withTimezone: true }),
+  // 0018 (Jim 2026-12-02): when to follow this lead up, who set it, and when
+  // the reminder email for that time went out (null = not yet).
+  followUpAt: timestamp('follow_up_at', { withTimezone: true }),
+  followUpSetBy: text('follow_up_set_by'),
+  followUpRemindedAt: timestamp('follow_up_reminded_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

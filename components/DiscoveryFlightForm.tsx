@@ -5,6 +5,7 @@ import { useForm } from 'react-hook-form';
 import { reportLead } from '@/lib/gtag';
 import { CONTACT } from '@/lib/constants';
 import { CheckCircle, Send } from 'lucide-react';
+import { PHONE_PLACEHOLDER, PHONE_TYPED_RE, formatPhoneTyping } from '@/lib/phoneTyping';
 
 type FormData = {
   name: string;
@@ -13,13 +14,6 @@ type FormData = {
   preferredTime: string;
 };
 
-/** The API requires XXX-XXX-XXXX, so format as they type rather than reject them for it. */
-function formatPhone(value: string): string {
-  const digits = value.replace(/\D/g, '').slice(0, 10);
-  if (digits.length <= 3) return digits;
-  if (digits.length <= 6) return `${digits.slice(0, 3)}-${digits.slice(3)}`;
-  return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
-}
 
 export default function DiscoveryFlightForm() {
   const [isSubmitted, setIsSubmitted] = useState(false);
@@ -134,18 +128,18 @@ export default function DiscoveryFlightForm() {
         <input
           id="df-phone"
           type="tel"
-          inputMode="numeric"
+          inputMode="tel"
           autoComplete="tel"
           {...register('phone', {
             required: 'Phone is required',
             pattern: {
-              value: /^\d{3}-\d{3}-\d{4}$/,
+              value: PHONE_TYPED_RE,
               message: 'Enter a 10-digit phone number',
             },
-            onChange: (e) => setValue('phone', formatPhone(e.target.value)),
+            onChange: (e) => setValue('phone', formatPhoneTyping(e.target.value)),
           })}
           className="w-full px-4 py-3 rounded-lg bg-navy-900 border border-navy-600 text-white placeholder-navy-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
-          placeholder="940-905-3090"
+          placeholder={PHONE_PLACEHOLDER}
         />
         {errors.phone && (
           <p className="mt-1 text-sm text-red-400">{errors.phone.message}</p>

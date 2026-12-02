@@ -17,12 +17,38 @@ export function isAnonymousCaller(raw: string | null | undefined): boolean {
   return toE164(raw) === null;
 }
 
-/** `940-905-3090` — the same shape the web forms store, so existing tel: links work. */
-export function formatPhoneDisplay(raw: string | null | undefined): string | null {
+/**
+ * `940-905-3090`: the shape a lead's phone is STORED in and looked up by
+ * (repeat-caller match, call dedupe). Never printed; see `formatPhoneDisplay`.
+ */
+export function leadPhoneKey(raw: string | null | undefined): string | null {
   const e = toE164(raw);
   if (!e) return null;
   const d = e.slice(2);
   return `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}`;
+}
+
+/**
+ * `(940) 905-3090`: how a phone number is PRINTED, everywhere (Jim 2026-12-02:
+ * "all phone number formats universal on everything… (XXX) XXX-XXXX"). Null
+ * for what is not a ten-digit US number.
+ */
+export function formatPhoneDisplay(raw: string | null | undefined): string | null {
+  const e = toE164(raw);
+  if (!e) return null;
+  const d = e.slice(2);
+  return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
+}
+
+/** The printed shape, or the text as it was stored when it is not a US number, or a dash. */
+export function showPhone(raw: string | null | undefined, none = ''): string {
+  return formatPhoneDisplay(raw) ?? (raw?.trim() || none);
+}
+
+/** `+19409053090` for a `tel:` link; null when the number cannot be dialed. */
+export function telHref(raw: string | null | undefined): string | null {
+  const e = toE164(raw);
+  return e ? `tel:${e}` : null;
 }
 
 export function lastFour(raw: string | null | undefined): string | null {

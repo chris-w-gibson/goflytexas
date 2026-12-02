@@ -3,6 +3,7 @@ import { countLeads, getResponseStats, listLeads } from '@/lib/leads';
 import { formatDuration } from '@/lib/followup';
 import { flightInterestLabel } from '@/lib/constants';
 import { centralDateTime } from '@/lib/centralTime';
+import { showPhone } from '@/lib/voice/phone';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { robots: { index: false, follow: false } };
@@ -120,7 +121,7 @@ export default async function AdminDashboard() {
                         {l.name}
                       </Link>
                     </td>
-                    <td className="px-4 py-2 text-slate-600">{l.email ?? l.phone ?? '—'}</td>
+                    <td className="px-4 py-2 text-slate-600">{l.email ?? (showPhone(l.phone) || '—')}</td>
                     <td className="px-4 py-2 text-slate-600">{l.flightInterest ? flightInterestLabel(l.flightInterest) : '—'}</td>
                     <td className="px-4 py-2"><StatusBadge status={l.status} /></td>
                     <td className="px-4 py-2 text-slate-500">{centralDateTime(l.createdAt)}</td>

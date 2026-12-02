@@ -5,6 +5,7 @@ import { formatCallDuration, parseEmailList } from './followup';
 import { flightInterestLabel } from '@/lib/constants';
 import { leadRecipients, type LeadOwner } from './rotation';
 import { callbackOn } from './voice/callback';
+import { showPhone } from './voice/phone';
 
 const FROM_DEFAULT = 'GoFlyTexas <info@goflytexas.com>';
 const ADMIN_DEFAULT = 'info@goflytexas.com';
@@ -73,7 +74,7 @@ export async function sendAutoReply(lead: Lead): Promise<void> {
       <p>Thanks for reaching out about <strong>${escape(interest)}</strong>.
       ${
         wantsCall
-          ? `One of our instructors will <strong>call you at ${escape(lead.phone!)}</strong> shortly &mdash; usually within the hour during the day.`
+          ? `One of our instructors will <strong>call you at ${escape(showPhone(lead.phone))}</strong> shortly &mdash; usually within the hour during the day.`
           : `One of our instructors will <strong>reply to this email</strong> shortly &mdash; usually within the hour during the day.`
       }</p>
       <p>Don't want to wait? Call us now at ${PHONE_HTML}. Open daily 8a&ndash;5p, flights by appointment 24/7.</p>
@@ -177,6 +178,52 @@ export function transcriptHtml(
       </div>`;
 }
 
+/**
+ * Under "I've reached out" (Jim 2026-12-02: "not sure exactly what that note is
+ * saying… simpler to just explain once you click this it turns the box green and
+ * records it on the lead within the dashboard"). A sent email cannot change, so
+ * the green box is on the page the button opens; the line says so in one breath.
+ */
+export const REACHED_OUT_NOTE =
+  'Tap it once you have reached out. It opens a short page, no sign-in. Saving it turns the box green and records it on the lead in the dashboard.';
+export const REACHED_OUT_TAKEN_NOTE =
+  'You took this call. Tap the button to record where it left off on the lead in the dashboard. No sign-in.';
+
+/** The answers a person can tap straight from the lead email. Ids are OUTCOME_OPTIONS ids. */
+export const QUICK_ANSWERS = [
+  { id: 'phone', label: 'Made contact' },
+  { id: 'voicemail', label: 'Left a voicemail' },
+  { id: 'text', label: 'Sent a text' },
+  { id: 'email', label: 'Sent an email' },
+] as const;
+
+/**
+ * Jim 2026-12-02: "it would be amazing if the collection of this information was
+ * somehow captured in the email". An email cannot hold boxes to type in (Gmail
+ * and Outlook drop them), so each answer is a link that opens the page with that
+ * box already ticked. Links only show the form; nothing is recorded until Save,
+ * so a mail scanner that opens them records nothing.
+ */
+export function quickAnswersHtml(ackUrl: string): string {
+  const link = (a: (typeof QUICK_ANSWERS)[number]) =>
+    `<a href="${ackUrl}&amp;did=${a.id}" style="display:inline-block;margin:0 6px 6px 0;border:1px solid #cbd5e1;color:#0c2340;padding:8px 12px;border-radius:999px;text-decoration:none;font-weight:600;font-size:13px;">${a.label}</a>`;
+  return `<p style="margin:20px 0 6px;font-size:13px;color:#374151;font-weight:600;">After you reach out, tap what happened:</p>
+      <p style="margin:0;">${QUICK_ANSWERS.map(link).join('')}</p>`;
+}
+
+/** Under the details of a phone lead: the recording, and the transcript link only when the conversation is not in the email itself. */
+function callLinksHtml(call: CallEmailContext, conversationShown: boolean): string {
+  const links = [
+    conversationShown
+      ? ''
+      : `<a href="${SITE_URL}/admin/calls?focus=${call.id}" style="color:#0c2340;font-weight:600;">Read the transcript</a>`,
+    call.recordingUrl
+      ? `<a href="${escape(call.recordingUrl)}" style="color:#0c2340;font-weight:600;">Listen to the recording</a>`
+      : '',
+  ].filter(Boolean);
+  return links.length ? `<p style="margin:12px 0 0;font-size:14px;">${links.join(' &middot; ')}</p>` : '';
+}
+
 /** The line above the lead's name: how the call came in and who dealt with it. Already HTML-safe. */
 export function callEyebrow(call: CallEmailContext): string {
   if (call.answeredBy === 'human') {
@@ -222,15 +269,18 @@ export async function sendAdminNotification(
   const eyebrow = call ? callEyebrow(call) : 'Website lead';
   const eyebrowColor = human || call?.putThroughTo ? '#0c2340' : call?.soft ? '#6b7280' : '#b91c1c';
   const followUps = call?.followUps ?? [];
+  const conversation = call
+    ? transcriptHtml(call.transcript, human ? staff : 'Assistant', `${SITE_URL}/admin/calls?focus=${call.id}`)
+    : '';
   const html = wrap(`
       <p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:${eyebrowColor};font-weight:700;">${eyebrow}</p>
       <h2 style="color:#0c2340;margin:0 0 12px;">${escape(lead.name)} &middot; ${escape(interest)}</h2>
       ${
         throughLine
           ? `<p style="margin:0 0 8px;"><a href="${callBackUrl}" style="display:inline-block;background:#0c2340;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;font-size:16px;">&#128222; Call through the GoFlyTexas line</a></p>
-      <p style="margin:0 0 8px;font-size:12px;color:#6b7280;">We ring your cell, you press 1, and they see GoFlyTexas calling. The conversation is written on the lead. Or call from your own phone: <a href="tel:+1${phoneDigits}" style="color:#0c2340;font-weight:600;">${escape(lead.phone!)}</a></p>`
+      <p style="margin:0 0 8px;font-size:12px;color:#6b7280;">We ring your cell, you press 1, and they see GoFlyTexas calling. The conversation is written on the lead. Or call from your own phone: <a href="tel:+1${phoneDigits}" style="color:#0c2340;font-weight:600;">${escape(showPhone(lead.phone))}</a></p>`
           : lead.phone
-            ? `<p style="margin:0 0 8px;"><a href="tel:+1${phoneDigits}" style="display:inline-block;background:#0c2340;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;font-size:16px;">&#128222; Call ${escape(lead.phone)}</a></p>`
+            ? `<p style="margin:0 0 8px;"><a href="tel:+1${phoneDigits}" style="display:inline-block;background:#0c2340;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;font-size:16px;">&#128222; Call ${escape(showPhone(lead.phone))}</a></p>`
             : ''
       }
       ${
@@ -239,10 +289,11 @@ export async function sendAdminNotification(
           : '<p style="margin:0 0 16px;font-size:13px;color:#6b7280;">No email given &mdash; phone only.</p>'
       }
       <table style="border-collapse:collapse;width:100%;font-size:14px;">
+        <tr><td style="padding:4px 0;color:#6b7280;width:140px;">Interested in</td><td><strong>${escape(interest)}</strong></td></tr>
         ${
           call
             ? `<tr><td style="padding:4px 0;color:#6b7280;width:140px;">Call length</td><td>${escape(formatCallDuration(call.durationSec))}</td></tr>
-        <tr><td style="padding:4px 0;color:#6b7280;">Caller ID</td><td>${escape(call.fromNumber ?? 'withheld')}</td></tr>
+        <tr><td style="padding:4px 0;color:#6b7280;">Caller ID</td><td>${escape(showPhone(call.fromNumber, 'withheld'))}</td></tr>
         ${call.summary ? `<tr><td style="padding:4px 0;color:#6b7280;vertical-align:top;">Summary</td><td style="white-space:pre-wrap;">${escape(call.summary)}</td></tr>` : ''}
         ${call.booking ? `<tr><td style="padding:4px 0;color:#6b7280;">Booked</td><td><strong>${escape(call.booking)}</strong></td></tr>` : ''}
         ${
@@ -259,29 +310,26 @@ export async function sendAdminNotification(
         <tr><td style="padding:4px 0;color:#6b7280;">${call ? 'Call ended' : 'Submitted'}</td><td>${escape(new Date(lead.createdAt).toLocaleString('en-US', { timeZone: 'America/Chicago' }))} CT</td></tr>
         ${!call && lead.message ? `<tr><td style="padding:4px 0;color:#6b7280;vertical-align:top;">Message</td><td style="white-space:pre-wrap;">${escape(lead.message)}</td></tr>` : ''}
       </table>
-      ${
-        call
-          ? `<p style="margin:12px 0 0;font-size:14px;"><a href="${SITE_URL}/admin/calls?focus=${call.id}" style="color:#0c2340;font-weight:600;">Read the transcript</a>${call.recordingUrl ? ` &middot; <a href="${escape(call.recordingUrl)}" style="color:#0c2340;font-weight:600;">Listen to the recording</a>` : ''}</p>`
-          : ''
-      }
+      ${call ? callLinksHtml(call, conversation !== '') : ''}
       ${
         human
           ? `<p style="margin:20px 0 6px;font-size:14px;"><a href="${adminUrl}" style="display:inline-block;border:1px solid #0c2340;color:#0c2340;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600;">Open the lead</a></p>
       <p style="margin:0;font-size:12px;color:#6b7280;">Already counted as answered. Add a note or change the status there.</p>`
           : call?.putThroughTo
             ? `<p style="margin:20px 0 6px;"><a href="${ackUrl}" style="${REACHED_OUT_DONE_STYLE}">&#10003; Reached out</a></p>
-      <p style="margin:0;font-size:12px;color:#6b7280;">You took this call. Tap the button to write down where it left off, the next step and whether they are booked.</p>`
-            : `<p style="margin:20px 0 6px;"><a href="${ackUrl}" style="${REACHED_OUT_OPEN_STYLE}">I've reached out</a></p>
-      <p style="margin:0;font-size:12px;color:#6b7280;">Tap it once you have. It asks where it left off, the next step and whether they are booked, and puts that on the lead sheet in <a href="${adminUrl}" style="color:#0c2340;">admin</a>.</p>`
+      <p style="margin:0;font-size:12px;color:#6b7280;">${REACHED_OUT_TAKEN_NOTE}</p>`
+            : `${quickAnswersHtml(ackUrl)}
+      <p style="margin:12px 0 6px;"><a href="${ackUrl}" style="${REACHED_OUT_OPEN_STYLE}">I've reached out</a></p>
+      <p style="margin:0;font-size:12px;color:#6b7280;">${REACHED_OUT_NOTE}</p>`
       }
-      ${call ? transcriptHtml(call.transcript, human ? staff : 'Assistant', `${SITE_URL}/admin/calls?focus=${call.id}`) : ''}
+      ${conversation}
       ${FOOTER_HTML}
   `);
   const recipients = leadRecipients(owner, [
     adminAddress(),
     ...parseEmailList(process.env.LEAD_NOTIFY_EMAILS),
   ]);
-  const contact = lead.phone ?? lead.email ?? 'no contact';
+  const contact = (lead.phone ? showPhone(lead.phone) : null) ?? lead.email ?? 'no contact';
   const forOwner = owner ? ` · to ${firstName(owner.name)}` : '';
   const subject = human
     ? `Call · ${lead.name} · ${contact} · ${interest} · answered by ${staff}`
@@ -293,6 +341,73 @@ export async function sendAdminNotification(
     ...recipients,
     subject,
     html,
+    ...(lead.email ? { replyTo: lead.email } : {}),
+  });
+  throwIfError(error);
+}
+
+/**
+ * The follow-up reminder (Jim 2026-12-02: "can you call me back tomorrow
+ * afternoon, next week, next month… just like the iPhone follow up"). Goes to
+ * the person who holds the lead, or to the shared inbox when nobody does, a
+ * little before the time that was set. It is the lead email again, cut down:
+ * who, how to reach them, what they wanted, where it stood, and the same
+ * "I've reached out" button, which is also where the next reminder is set.
+ */
+export function followUpReminderHtml(
+  lead: Lead,
+  opts: { when: string; setBy?: string | null; lastNote?: { authorName: string; body: string } | null; ownerName?: string | null },
+): string {
+  const ackUrl = `${SITE_URL}/ack?token=${lead.contactToken}`;
+  const digits = lead.phone ? lead.phone.replace(/\D/g, '') : '';
+  return wrap(`
+      <p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#b45309;font-weight:700;">Follow-up reminder</p>
+      <h2 style="color:#0c2340;margin:0 0 12px;">${escape(lead.name)}</h2>
+      ${
+        lead.phone
+          ? `<p style="margin:0 0 8px;"><a href="tel:+1${digits}" style="display:inline-block;background:#0c2340;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;font-size:16px;">&#128222; Call ${escape(showPhone(lead.phone))}</a></p>`
+          : ''
+      }
+      ${
+        lead.email
+          ? `<p style="margin:0 0 16px;"><a href="mailto:${escape(lead.email)}" style="display:inline-block;border:1px solid #0c2340;color:#0c2340;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600;">&#9993; Email ${escape(lead.email)}</a></p>`
+          : ''
+      }
+      <table style="border-collapse:collapse;width:100%;font-size:14px;">
+        <tr><td style="padding:4px 0;color:#6b7280;width:140px;">Follow up</td><td><strong>${escape(opts.when)}</strong> CT</td></tr>
+        <tr><td style="padding:4px 0;color:#6b7280;">Interested in</td><td><strong>${escape(interestLabel(lead.flightInterest))}</strong></td></tr>
+        ${opts.ownerName ? `<tr><td style="padding:4px 0;color:#6b7280;">Went to</td><td>${escape(opts.ownerName)}</td></tr>` : ''}
+        ${opts.setBy ? `<tr><td style="padding:4px 0;color:#6b7280;">Reminder set by</td><td>${escape(opts.setBy)}</td></tr>` : ''}
+        ${
+          opts.lastNote
+            ? `<tr><td style="padding:4px 0;color:#6b7280;vertical-align:top;">Where it stood</td><td style="white-space:pre-wrap;">${escape(opts.lastNote.body)}<br/><span style="color:#6b7280;font-size:12px;">${escape(opts.lastNote.authorName)}</span></td></tr>`
+            : ''
+        }
+      </table>
+      ${quickAnswersHtml(ackUrl)}
+      <p style="margin:12px 0 6px;"><a href="${ackUrl}" style="${REACHED_OUT_OPEN_STYLE}">I've reached out</a></p>
+      <p style="margin:0;font-size:12px;color:#6b7280;">${REACHED_OUT_NOTE} The next reminder is set on the same page.</p>
+      ${FOOTER_HTML}
+  `);
+}
+
+export async function sendFollowUpReminder(
+  lead: Lead,
+  opts: {
+    when: string;
+    owner?: LeadOwner | null;
+    setBy?: string | null;
+    lastNote?: { authorName: string; body: string } | null;
+  },
+): Promise<void> {
+  const owner = opts.owner ?? null;
+  const recipients = leadRecipients(owner, [adminAddress(), ...parseEmailList(process.env.LEAD_NOTIFY_EMAILS)]);
+  const contact = (lead.phone ? showPhone(lead.phone) : null) ?? lead.email ?? 'no contact';
+  const { error } = await getResend().emails.send({
+    from: fromAddress(),
+    ...recipients,
+    subject: `Follow up · ${lead.name} · ${contact} · ${opts.when}${owner ? ` · to ${firstName(owner.name)}` : ''}`,
+    html: followUpReminderHtml(lead, { when: opts.when, setBy: opts.setBy, lastNote: opts.lastNote, ownerName: owner?.name }),
     ...(lead.email ? { replyTo: lead.email } : {}),
   });
   throwIfError(error);
