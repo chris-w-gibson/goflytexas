@@ -3,6 +3,7 @@ import {
   isArchived,
   leadListHref,
   parseLeadListParams,
+  phoneSearchDigits,
   subscriptionLabel,
 } from '../leadFilters';
 
@@ -83,3 +84,31 @@ describe('the went-to filter', () => {
     );
   });
 });
+
+// Jim 2026-12-02: numbers are printed as (940) 905-3090 and stored as
+// 940-905-3090, so a search for a number is matched on its digits.
+describe('searching by phone', () => {
+  it('reads a number in any shape, whole or the start of one, as its digits', () => {
+    expect(['(940) 905-3090', '940-905-3090', '+1 940 905 3090', '(940) 905', '9409', ' 940 '].map(phoneSearchDigits)).toEqual([
+      '9409053090',
+      '9409053090',
+      '9409053090',
+      '940905',
+      '9409',
+      '940',
+    ]);
+  });
+
+  it('leaves a name, an email and anything too short or too long to the text search', () => {
+    expect(['jack', 'jack@example.com', 'Jack 940', '94', '', undefined, '940905309012'].map(phoneSearchDigits)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+});
+

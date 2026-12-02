@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { calls, leads } from '@/lib/db/schema';
-import { formatPhoneDisplay } from './phone';
+import { leadPhoneKey } from './phone';
 import type { CallerHistory } from './twilio';
 
 /**
@@ -10,7 +10,7 @@ import type { CallerHistory } from './twilio';
  */
 export async function getCallerHistory(fromE164: string | null): Promise<CallerHistory> {
   const empty: CallerHistory = { name: null, lastInterest: null, priorCalls: 0, lastAt: null };
-  const display = formatPhoneDisplay(fromE164);
+  const display = leadPhoneKey(fromE164);
   if (!fromE164 || !display) return empty;
 
   const [lead] = await db

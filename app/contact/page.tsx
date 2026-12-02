@@ -15,6 +15,7 @@ import {
   CheckCircle
 } from 'lucide-react';
 import { FLIGHT_INTERESTS } from '@/lib/constants';
+import { PHONE_PLACEHOLDER, PHONE_TYPED_RE, formatPhoneTyping } from '@/lib/phoneTyping';
 
 type FormData = {
   website?: string; // honeypot
@@ -193,24 +194,16 @@ export default function ContactPage() {
                     <input
                       type="tel"
                       id="phone"
-                      inputMode="numeric"
-                      placeholder="940-905-3090"
-                      maxLength={12}
+                      inputMode="tel"
+                      placeholder={PHONE_PLACEHOLDER}
                       {...register('phone', {
                         required: 'Phone number is required',
                         pattern: {
-                          value: /^\d{3}-\d{3}-\d{4}$/,
-                          message: 'Format must be XXX-XXX-XXXX (e.g. 940-905-3090)',
+                          value: PHONE_TYPED_RE,
+                          message: 'Enter a ten-digit phone number, e.g. (940) 905-3090',
                         },
                         onChange: (e) => {
-                          const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
-                          let formatted = digits;
-                          if (digits.length > 6) {
-                            formatted = `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
-                          } else if (digits.length > 3) {
-                            formatted = `${digits.slice(0, 3)}-${digits.slice(3)}`;
-                          }
-                          e.target.value = formatted;
+                          e.target.value = formatPhoneTyping(e.target.value);
                         },
                       })}
                       className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-navy-500 focus:border-navy-500 text-navy-900 ${

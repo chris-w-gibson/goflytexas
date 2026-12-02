@@ -28,7 +28,7 @@ import {
   normalizeRetellCallEnded,
   normalizeVapiEndOfCall,
 } from './normalize';
-import { formatPhoneDisplay } from './phone';
+import { leadPhoneKey } from './phone';
 import { ringOutcome, type RingOutcome } from './ringThrough';
 import { testCallerFor } from './testCallerStore';
 import { classifyCall, classifyHumanCall } from './transcript';
@@ -256,7 +256,7 @@ export async function processStoredCall(
     return (await getCallById(call.id)) ?? call;
   }
 
-  const phone = formatPhoneDisplay(extracted.callbackPhone ?? n.fromNumber);
+  const phone = leadPhoneKey(extracted.callbackPhone ?? n.fromNumber);
   const followUps = extracted.followUps ?? [];
   const message = [
     extracted.summary,

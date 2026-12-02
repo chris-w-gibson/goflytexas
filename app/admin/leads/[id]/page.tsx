@@ -24,6 +24,8 @@ import { users } from '@/lib/db/schema';
 import { centralDateTime } from '@/lib/centralTime';
 import { callbackOn, callbackRefusalWords, cellEnding, type CallbackRefusal } from '@/lib/voice/callback';
 import { callbackStaff } from '@/lib/voice/callbackStore';
+import { showPhone, telHref } from '@/lib/voice/phone';
+import { followUpState } from '@/lib/followUpReminder';
 
 export const dynamic = 'force-dynamic';
 
@@ -95,7 +97,7 @@ export default async function LeadDetailPage({
         <Row label="Email">{lead.email ? <a href={`mailto:${lead.email}`} className="text-sky-700 hover:underline">{lead.email}</a> : <span className="text-slate-400">— (phone only)</span>}</Row>
         <Row label="Phone">
           <span className="inline-flex flex-wrap items-center gap-3">
-            {lead.phone ? <a href={`tel:${lead.phone}`} className="text-sky-700 hover:underline">{lead.phone}</a> : '—'}
+            {lead.phone ? <a href={telHref(lead.phone) ?? `tel:${lead.phone}`} className="text-sky-700 hover:underline">{showPhone(lead.phone)}</a> : '—'}
             {throughLine ? (
               <form action={callBackAction} className="inline-flex items-center gap-2" data-testid="callback-form">
                 <input type="hidden" name="id" value={lead.id} />
@@ -183,6 +185,26 @@ export default async function LeadDetailPage({
         </Row>
         <Row label="First response"><FirstResponse lead={lead} /></Row>
         <Row label="Last contacted">{lead.lastContactedAt ? centralDateTime(lead.lastContactedAt) : '—'}</Row>
+        <Row label="Follow up">
+          {(() => {
+            const f = followUpState(lead.followUpAt, new Date());
+            return (
+              <span className="inline-flex flex-wrap items-center gap-3" data-testid="lead-follow-up">
+                {f.kind === 'none' ? (
+                  <span className="text-slate-400">No reminder set</span>
+                ) : (
+                  <span className={f.kind === 'due' ? 'font-semibold text-red-700' : 'font-medium text-navy-900'}>
+                    {f.kind === 'due' ? `Was due ${f.words}` : f.words}
+                    {lead.followUpSetBy ? <span className="font-normal text-slate-500"> · set by {lead.followUpSetBy}</span> : null}
+                  </span>
+                )}
+                <a href={`/ack?token=${lead.contactToken}`} className="text-xs text-sky-700 hover:underline">
+                  {f.kind === 'none' ? 'Log a touch or set a reminder' : 'Log a touch or move it'}
+                </a>
+              </span>
+            );
+          })()}
+        </Row>
         <div className="pt-3 border-t border-slate-100">
           <div className="text-xs uppercase tracking-wide text-slate-500 mb-1">Message</div>
           <div className="whitespace-pre-wrap text-slate-800">{lead.message || <em className="text-slate-400">No message</em>}</div>

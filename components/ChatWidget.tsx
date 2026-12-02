@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { reportLead } from '@/lib/gtag';
+import { PhoneInput } from '@/components/PhoneInput';
 
 function stripMarkdown(text: string): string {
   return text
@@ -34,13 +35,6 @@ const NUDGE_KEY = 'gft-chat-nudged';
 const WELCOME =
   "Hi! I'm the GoFlyTexas assistant. Ask me about discovery flights, rentals, lessons, or anything else about flying with us.";
 
-function normalizePhone(input: string): string {
-  const digits = input.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
-  if (digits.length === 10) {
-    return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
-  }
-  return input;
-}
 
 export function ChatWidget() {
   const [open, setOpen] = useState(false);
@@ -137,7 +131,7 @@ export function ChatWidget() {
         body: JSON.stringify({
           name: data.get('name'),
           email: data.get('email'),
-          phone: normalizePhone(String(data.get('phone') ?? '')),
+          phone: String(data.get('phone') ?? ''),
           message: 'Chat widget: visitor asked to talk to a human.',
           preferredContact: 'phone',
         }),
@@ -251,16 +245,16 @@ export function ChatWidget() {
                       placeholder="Email"
                       className="w-full border border-slate-300 rounded-lg px-2 py-1.5"
                     />
-                    <input
+                    <PhoneInput
                       name="phone"
                       required
-                      placeholder="Phone (e.g. 940-555-1234)"
+                      placeholder="Phone, e.g. (940) 555-1234"
                       className="w-full border border-slate-300 rounded-lg px-2 py-1.5"
                     />
                     {leadState === 'error' && (
                       <p className="text-red-600 text-xs">
-                        That didn&apos;t go through — check the phone format
-                        (XXX-XXX-XXXX) and try again.
+                        That didn&apos;t go through — check the phone number
+                        (ten digits) and try again.
                       </p>
                     )}
                     <button

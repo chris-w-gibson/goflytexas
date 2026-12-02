@@ -56,9 +56,13 @@ export function composeReachedOutNote(
   outcomes: string[],
   answers: Partial<Record<FollowThroughId, string>>,
   note: string,
+  /** "Thu, Dec 3, 2:00 PM" when a follow-up reminder was set with this touch. */
+  reminder?: string | null,
 ): string {
   const done = composeOutcomeNote(outcomes, note);
-  const stands = composeFollowThrough(answers);
+  const stands = [composeFollowThrough(answers), reminder ? `Follow-up reminder: ${reminder}` : '']
+    .filter(Boolean)
+    .join('\n');
   if (!stands) return done;
   return done === 'Marked as reached out.' ? stands : `${done}\n${stands}`;
 }

@@ -26,3 +26,22 @@ jobs:
           echo "HTTP $code"
           echo "$body"
           if [ "$code" != "200" ]; then exit 1; fi
+      # Follow-up reminders (Jim 2026-12-02) ride the same hourly run: a
+      # reminder is emailed on the run before its time. Runs even when the
+      # step above failed, so a stuck transcription cannot hold reminders back.
+      - name: POST /api/cron/lead-reminders
+        if: always()
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL || 'https://www.goflytexas.com' }}
+        run: |
+          set -e
+          response=$(curl -fsS -X POST \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            -w '\n%{http_code}' \
+            "$APP_URL/api/cron/lead-reminders")
+          body=$(printf '%s' "$response" | sed '$d')
+          code=$(printf '%s' "$response" | tail -n1)
+          echo "HTTP $code"
+          echo "$body"
+          if [ "$code" != "200" ]; then exit 1; fi
