@@ -6,7 +6,6 @@ import {
   followUpState,
   pickedInstant,
   pickedValue,
-  remindChoices,
   remindPlan,
   remindWords,
   reminderIsDue,
@@ -41,39 +40,6 @@ describe('Central wall-clock times', () => {
   });
 });
 
-describe('the ready-made times', () => {
-  it('are later today, tomorrow morning and afternoon, next week and next month, in Central', () => {
-    expect(remindChoices(NOW).map((c) => [c.id, c.label, remindWords(c.at)])).toEqual([
-      ['later', 'Later today', 'Wed, Dec 2, 4:48 PM'],
-      ['tomorrow_am', 'Tomorrow morning', 'Thu, Dec 3, 9:00 AM'],
-      ['tomorrow_pm', 'Tomorrow afternoon', 'Thu, Dec 3, 2:00 PM'],
-      ['next_week', 'Next week', 'Wed, Dec 9, 9:00 AM'],
-      ['next_month', 'Next month', 'Sat, Jan 2, 9:00 AM'],
-    ]);
-  });
-
-  it('do not offer later today once it would land in the evening', () => {
-    // 4:59 PM Central still lands at 7:59 PM; 5:00 PM would land at 8.
-    expect(remindChoices(at('2026-12-02T22:59:00Z'))[0].id).toBe('later');
-    expect(remindChoices(at('2026-12-02T23:00:00Z')).map((c) => c.id)).toEqual(['tomorrow_am', 'tomorrow_pm', 'next_week', 'next_month']);
-  });
-
-  it('mean tomorrow in Texas, not tomorrow in UTC, late in the evening', () => {
-    // 9:30 PM Central on 12/2 is already 12/3 in UTC.
-    const late = at('2026-12-03T03:30:00Z');
-    expect(remindWords(remindChoices(late).find((c) => c.id === 'tomorrow_am')!.at)).toBe('Thu, Dec 3, 9:00 AM');
-  });
-
-  it('keep the hour across a clock change, and end a short month on its last day', () => {
-    // Friday 3/6/2026: next week is past the spring change, still 9 AM.
-    const beforeChange = at('2026-03-06T18:00:00Z');
-    expect(remindWords(remindChoices(beforeChange).find((c) => c.id === 'next_week')!.at)).toBe('Fri, Mar 13, 9:00 AM');
-    // 1/31: next month has no 31st.
-    const jan31 = at('2027-01-31T18:00:00Z');
-    expect(remindWords(remindChoices(jan31).find((c) => c.id === 'next_month')!.at)).toBe('Sun, Feb 28, 9:00 AM');
-  });
-});
-
 describe('a picked day and time', () => {
   it('is read as Central and shown back the same', () => {
     expect(pickedInstant('2026-12-04T14:30')?.toISOString()).toBe('2026-12-04T20:30:00.000Z');
@@ -90,41 +56,47 @@ describe('a picked day and time', () => {
   });
 });
 
+// Jim, the same evening: "why don't we just make it one option and they pick the
+// date and time… remind me on this day at this time". One box, no ready-made times.
 describe('what the form asked for', () => {
-  it('sets a ready-made time', () => {
-    expect(remindPlan('tomorrow_pm', '', NOW)).toEqual({ kind: 'set', at: at('2026-12-03T20:00:00Z') });
+  it('sets the day and time picked in the box, read as Central', () => {
+    expect(remindPlan('2026-12-04T14:30', false, NOW)).toEqual({ kind: 'set', at: at('2026-12-04T20:30:00Z') });
   });
 
-  it('sets a picked time, also when only the box was filled', () => {
-    const want = { kind: 'set', at: at('2026-12-04T20:30:00Z') };
-    expect(remindPlan('pick', '2026-12-04T14:30', NOW)).toEqual(want);
-    expect(remindPlan('none', '2026-12-04T14:30', NOW)).toEqual(want);
+  it('means that clock time in Texas late in the evening, when UTC is already tomorrow', () => {
+    // 9:30 PM Central on 12/2 is 12/3 in UTC; "12/3 at 9 AM" is still tomorrow morning in Texas.
+    const late = at('2026-12-03T03:30:00Z');
+    const plan = remindPlan('2026-12-03T09:00', false, late);
+    expect(plan.kind === 'set' && remindWords(plan.at)).toBe('Thu, Dec 3, 9:00 AM');
   });
 
-  it('lets a ready-made time win over a box that was also filled', () => {
-    expect(remindPlan('next_week', '2026-12-04T14:30', NOW)).toEqual({ kind: 'set', at: at('2026-12-09T15:00:00Z') });
+  it('keeps the hour picked on the far side of a clock change', () => {
+    // Friday 3/6/2026, picked for the Friday after the spring change.
+    const plan = remindPlan('2026-03-13T09:00', false, at('2026-03-06T18:00:00Z'));
+    expect(plan.kind === 'set' && remindWords(plan.at)).toBe('Fri, Mar 13, 9:00 AM');
   });
 
   it('sets nothing for a time that has passed, is years out, or is not a time', () => {
     expect([
-      remindPlan('pick', '2026-12-02T13:00', NOW),
-      remindPlan('pick', '2029-01-01T09:00', NOW),
-      remindPlan('pick', '', NOW),
-      remindPlan('pick', 'soon', NOW),
+      remindPlan('2026-12-02T13:00', false, NOW),
+      remindPlan('2029-01-01T09:00', false, NOW),
+      remindPlan('soon', false, NOW),
+      remindPlan('tomorrow_pm', false, NOW),
     ]).toEqual([{ kind: 'bad' }, { kind: 'bad' }, { kind: 'bad' }, { kind: 'bad' }]);
   });
 
-  it('leaves things alone when nothing was asked, and clears on request', () => {
-    expect([remindPlan('none', '', NOW), remindPlan('', '', NOW), remindPlan('bogus', '', NOW)]).toEqual([
+  it('leaves things alone when the box is empty', () => {
+    expect([remindPlan('', false, NOW), remindPlan('   ', false, NOW), remindPlan(null, false, NOW), remindPlan(undefined, false, NOW)]).toEqual([
+      { kind: 'keep' },
       { kind: 'keep' },
       { kind: 'keep' },
       { kind: 'keep' },
     ]);
-    expect(remindPlan('clear', '2026-12-04T14:30', NOW)).toEqual({ kind: 'clear' });
   });
 
-  it('does not take later today when it is no longer offered', () => {
-    expect(remindPlan('later', '', at('2026-12-02T23:30:00Z'))).toEqual({ kind: 'keep' });
+  it('clears on the tick, and a time in the box wins over the tick', () => {
+    expect(remindPlan('', true, NOW)).toEqual({ kind: 'clear' });
+    expect(remindPlan('2026-12-04T14:30', true, NOW)).toEqual({ kind: 'set', at: at('2026-12-04T20:30:00Z') });
   });
 });
 

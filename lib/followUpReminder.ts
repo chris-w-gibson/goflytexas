@@ -3,25 +3,22 @@ import { CENTRAL } from './centralTime';
 /**
  * A reminder to follow a lead up (Jim 2026-12-02: "a follow up tool if the
  * customer says something like: can you call me back tomorrow afternoon, next
- * week, next month… just like the iPhone follow up"). The person picks one on
- * the page "I've reached out" opens; when the time comes the lead is emailed to
- * whoever holds it. Every time here is a Central wall-clock time: the people
- * and the customers are in Texas and the server's clock is UTC.
+ * week, next month… just like the iPhone follow up"). The person picks the day
+ * and the time on the page "I've reached out" opens; when the time comes the
+ * lead is emailed to whoever holds it. Every time here is a Central wall-clock
+ * time: the people and the customers are in Texas and the server's clock is UTC.
+ *
+ * Jim later that day: "why don't we just make it one option and they pick the
+ * date and time". The ready-made times (later today, tomorrow morning, next
+ * week…) are gone; there is one box.
  *
  * Pure: the page, the save and the tests all read the same rules.
  */
 
-export const MORNING_HOUR = 9;
-export const AFTERNOON_HOUR = 14;
-/** "Later today" is this far ahead, and is only offered while it still lands before the evening. */
-export const LATER_TODAY_HOURS = 3;
-export const LATER_TODAY_LAST_HOUR = 19;
 /** A picked time further out than this is a typo, not a plan. */
 export const REMIND_MAX_DAYS = 400;
 /** The sweep runs hourly; a reminder goes out on the run before its time, never after it. */
 export const REMIND_LOOKAHEAD_MINUTES = 60;
-
-export type RemindChoiceId = 'later' | 'tomorrow_am' | 'tomorrow_pm' | 'next_week' | 'next_month';
 
 type Wall = { y: number; m: number; d: number; hh: number; mm: number };
 
@@ -41,9 +38,7 @@ export function centralWall(at: Date): Wall {
 }
 
 /**
- * The instant a Central wall-clock reading names. Day and month overflow the
- * way `Date.UTC` lets them (day 32 is the 1st of the next month), which is how
- * "tomorrow" and "in seven days" are written below.
+ * The instant a Central wall-clock reading names.
  */
 export function centralInstant(w: Wall): Date {
   const asUtc = Date.UTC(w.y, w.m - 1, w.d, w.hh, w.mm);
@@ -73,30 +68,6 @@ export function remindWords(at: Date | string): string {
   });
 }
 
-export type RemindChoice = { id: RemindChoiceId; label: string; at: Date };
-
-/** The ready-made times offered right now, each with the instant it means. */
-export function remindChoices(now: Date): RemindChoice[] {
-  const w = centralWall(now);
-  const out: RemindChoice[] = [];
-  if (w.hh + LATER_TODAY_HOURS <= LATER_TODAY_LAST_HOUR) {
-    out.push({ id: 'later', label: 'Later today', at: new Date(now.getTime() + LATER_TODAY_HOURS * 3_600_000) });
-  }
-  const day = (plus: number, hh: number) => centralInstant({ y: w.y, m: w.m, d: w.d + plus, hh, mm: 0 });
-  out.push({ id: 'tomorrow_am', label: 'Tomorrow morning', at: day(1, MORNING_HOUR) });
-  out.push({ id: 'tomorrow_pm', label: 'Tomorrow afternoon', at: day(1, AFTERNOON_HOUR) });
-  out.push({ id: 'next_week', label: 'Next week', at: day(7, MORNING_HOUR) });
-  // The same day next month; the 31st of a month with no 31st is its last day.
-  const ny = w.m === 12 ? w.y + 1 : w.y;
-  const nm = w.m === 12 ? 1 : w.m + 1;
-  out.push({
-    id: 'next_month',
-    label: 'Next month',
-    at: centralInstant({ y: ny, m: nm, d: Math.min(w.d, daysInMonth(ny, nm)), hh: MORNING_HOUR, mm: 0 }),
-  });
-  return out;
-}
-
 /** What a `datetime-local` box holds ("2026-12-04T14:30"), read as Central. Null when it is not one. */
 export function pickedInstant(picked: string | null | undefined): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec((picked ?? '').trim());
@@ -122,23 +93,20 @@ export type RemindPlan =
   | { kind: 'bad' };
 
 /**
- * What the form asked for. `choice` is the radio ("none", "clear", "pick" or a
- * ready-made one); a day and time typed into the box counts as "pick" when no
- * ready-made time was chosen, so filling the box is enough.
+ * What the form asked for. A day and time in the box sets (or moves) the
+ * reminder; the "clear" tick removes the one that is set; an empty box and no
+ * tick leaves whatever is set alone. A time in the box wins over the tick.
  */
-export function remindPlan(choice: string, picked: string | null | undefined, now: Date): RemindPlan {
-  if (choice === 'clear') return { kind: 'clear' };
-  const ready = remindChoices(now).find((c) => c.id === choice);
-  if (ready) return { kind: 'set', at: ready.at };
+export function remindPlan(picked: string | null | undefined, clear: boolean, now: Date): RemindPlan {
   const typed = (picked ?? '').trim();
-  if (choice === 'pick' || (typed && (choice === 'none' || choice === ''))) {
+  if (typed) {
     const at = pickedInstant(typed);
     if (!at) return { kind: 'bad' };
     const ahead = at.getTime() - now.getTime();
     if (ahead <= 0 || ahead > REMIND_MAX_DAYS * 86_400_000) return { kind: 'bad' };
     return { kind: 'set', at };
   }
-  return { kind: 'keep' };
+  return clear ? { kind: 'clear' } : { kind: 'keep' };
 }
 
 /**

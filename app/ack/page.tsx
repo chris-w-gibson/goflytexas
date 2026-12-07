@@ -11,7 +11,6 @@ import {
   followUpAfterTouch,
   followUpState,
   pickedValue,
-  remindChoices,
   remindPlan,
   remindWords,
 } from '@/lib/followUpReminder';
@@ -36,7 +35,7 @@ async function ackAction(formData: FormData) {
   const outcomes = formData.getAll('outcome').map(String);
   const note = String(formData.get('note') ?? '');
   const now = new Date();
-  const plan = remindPlan(String(formData.get('remind') ?? 'none'), String(formData.get('remindAt') ?? ''), now);
+  const plan = remindPlan(String(formData.get('remindAt') ?? ''), formData.get('remindClear') === '1', now);
   const lead = await markContactedByToken(token);
   if (lead) {
     await addLeadNote({
@@ -86,7 +85,6 @@ export default async function AckPage({
   // starts ticked. Nothing is recorded until the form is saved.
   const did = OUTCOME_OPTIONS.some((o) => o.id === searchParams?.did) ? searchParams?.did : undefined;
   const now = new Date();
-  const choices = remindChoices(now);
   const followUp = followUpState(lead.followUpAt, now);
 
   return (
@@ -172,40 +170,30 @@ export default async function AckPage({
         </fieldset>
         <fieldset data-testid="ack-remind">
           <legend className="text-sm font-semibold mb-1">Remind me to follow up</legend>
-          <p className="text-xs text-slate-500 mb-2">
+          <p className="text-xs text-slate-500 mb-2" data-testid="ack-remind-words">
             {followUp.kind === 'none'
-              ? 'When the time comes, this lead is emailed back to whoever holds it. Times are Central.'
+              ? 'Pick the day and the time. When it comes, this lead is emailed back to whoever holds it. Leave it empty for no reminder.'
               : followUp.kind === 'ahead'
-                ? `A reminder is set for ${followUp.words}${lead.followUpSetBy ? ` (by ${lead.followUpSetBy})` : ''}. Pick a new time to move it.`
-                : `The reminder for ${followUp.words} has come. Saving this clears it unless you pick a new time.`}
+                ? `A reminder is set for ${followUp.words}${lead.followUpSetBy ? ` (by ${lead.followUpSetBy})` : ''}. Pick a new day and time to move it, or leave this empty to keep it.`
+                : `The reminder for ${followUp.words} has come. Saving this clears it unless you pick a new day and time.`}
           </p>
           <div className="space-y-2">
-            <label className="flex items-center gap-2.5 text-sm text-slate-800">
-              <input type="radio" name="remind" value="none" defaultChecked className="h-4 w-4 border-slate-300" />
-              {followUp.kind === 'ahead' ? 'Leave it as it is' : 'No reminder'}
-            </label>
-            {choices.map((c) => (
-              <label key={c.id} className="flex items-center gap-2.5 text-sm text-slate-800">
-                <input type="radio" name="remind" value={c.id} className="h-4 w-4 border-slate-300" />
-                <span>
-                  {c.label} <span className="text-slate-500">· {remindWords(c.at)}</span>
-                </span>
+            <div>
+              <label htmlFor="ack-remind-at" className="block text-sm text-slate-800 mb-1">
+                Remind me on this day at this time{' '}
+                <span className="text-slate-500">(Central, optional)</span>
               </label>
-            ))}
-            <label className="flex flex-wrap items-center gap-2.5 text-sm text-slate-800">
-              <input type="radio" name="remind" value="pick" className="h-4 w-4 border-slate-300" />
-              <span>Pick a day and time</span>
               <input
+                id="ack-remind-at"
                 type="datetime-local"
                 name="remindAt"
                 min={pickedValue(now)}
-                aria-label="Day and time to follow up"
-                className="border border-slate-300 rounded-lg px-2 py-1 text-sm"
+                className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
               />
-            </label>
+            </div>
             {followUp.kind === 'ahead' ? (
               <label className="flex items-center gap-2.5 text-sm text-slate-800">
-                <input type="radio" name="remind" value="clear" className="h-4 w-4 border-slate-300" />
+                <input type="checkbox" name="remindClear" value="1" className="h-4 w-4 rounded border-slate-300" />
                 Clear the reminder
               </label>
             ) : null}

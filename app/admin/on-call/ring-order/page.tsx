@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { getSessionFromCookies } from '@/lib/auth';
 import { loadSchedule } from '@/lib/onCallStore';
+import { savedNotice } from '@/lib/savedNotice';
 import {
   WEEKDAY_NAMES,
   WEEK_ORDER,
@@ -187,8 +188,9 @@ function DayCell({
   );
 }
 
-export default async function RingOrderPage() {
+export default async function RingOrderPage({ searchParams }: { searchParams?: { saved?: string | string[] } }) {
   const session = await getSessionFromCookies();
+  const saved = savedNotice(searchParams?.saved);
   const tz = process.env.VOICE_TZ ?? 'America/Chicago';
   const { day: today } = localDay(new Date(), tz);
   const monday = weekStart(today);
@@ -214,6 +216,17 @@ export default async function RingOrderPage() {
           on the On call page, not here.
         </p>
       </div>
+      {saved ? (
+        <p
+          role={saved.tone === 'ok' ? 'status' : 'alert'}
+          data-testid="saved-notice"
+          className={`rounded-lg border px-4 py-3 text-sm ${
+            saved.tone === 'ok' ? 'bg-green-50 border-green-200 text-green-800' : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          {saved.text}
+        </p>
+      ) : null}
 
       <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3" data-testid="on-call-status">
         <div className="flex flex-wrap items-center gap-2">

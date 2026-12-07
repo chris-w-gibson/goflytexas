@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirect, RedirectType } from 'next/navigation';
 import { getSessionFromCookies } from '@/lib/auth';
 import {
   addPerson,
@@ -10,6 +11,7 @@ import {
   saveWeekday,
   setPersonActive,
 } from '@/lib/onCallStore';
+import { savedHref, type SavedCode } from '@/lib/savedNotice';
 import { isDay } from '@/lib/voice/onCall';
 import { formatPhoneDisplay, toE164 } from '@/lib/voice/phone';
 import { reservedNumbers } from '@/lib/voice/twilio';
@@ -30,6 +32,13 @@ async function requireAdmin() {
   return session;
 }
 
+/** Back to the page with the line for what happened (Jim 12/2: a save that shows nothing reads as not saved). */
+function back(code: SavedCode): never {
+  revalidatePath(PAGE);
+  // Replace, not push: the Back button should not walk through every save.
+  redirect(savedHref(PAGE, code), RedirectType.replace);
+}
+
 const pick = (formData: FormData, key: string): string | null => {
   const v = formData.get(key);
   return typeof v === 'string' && v ? v : null;
@@ -40,23 +49,23 @@ export async function saveWeekAction(formData: FormData): Promise<void> {
   for (let weekday = 0; weekday < 7; weekday++) {
     await saveWeekday(weekday, [pick(formData, `first_${weekday}`), pick(formData, `second_${weekday}`)]);
   }
-  revalidatePath(PAGE);
+  back('week-saved');
 }
 
 export async function saveDayAction(formData: FormData): Promise<void> {
   await requireSession();
   const day = pick(formData, 'day');
-  if (!day || !isDay(day)) return;
+  if (!day || !isDay(day)) back('no-day');
   await saveDay(day, [pick(formData, 'first'), pick(formData, 'second')]);
-  revalidatePath(PAGE);
+  back('day-saved');
 }
 
 export async function clearDayAction(formData: FormData): Promise<void> {
   await requireSession();
   const day = pick(formData, 'day');
-  if (!day || !isDay(day)) return;
+  if (!day || !isDay(day)) back('no-day');
   await clearDay(day);
-  revalidatePath(PAGE);
+  back('day-cleared');
 }
 
 export type PersonState = { error?: string; success?: string };
@@ -82,15 +91,17 @@ export async function addPersonAction(_prev: PersonState, formData: FormData): P
 export async function setPersonActiveAction(formData: FormData): Promise<void> {
   await requireAdmin();
   const id = pick(formData, 'id');
-  if (!id) return;
-  await setPersonActive(id, formData.get('active') === 'true');
-  revalidatePath(PAGE);
+  if (!id) back('no-person');
+  const active = formData.get('active') === 'true';
+  await setPersonActive(id, active);
+  back(active ? 'phone-on' : 'phone-off');
 }
 
 export async function removePersonAction(formData: FormData): Promise<void> {
   await requireAdmin();
   const id = pick(formData, 'id');
-  if (!id || formData.get('confirm') !== 'on') return;
+  if (!id) back('no-person');
+  if (formData.get('confirm') !== 'on') back('no-confirm');
   await removePerson(id);
-  revalidatePath(PAGE);
+  back('phone-removed');
 }
