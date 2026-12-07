@@ -63,5 +63,8 @@ describe('the On call actions', () => {
     const src = read(file);
     expect(src).toContain('savedNotice(searchParams?.saved)');
     expect(src).toContain('data-testid="saved-notice"');
+    // The pressed button is often far down the page (Save the usual week is at the foot of the
+    // ring order): the line stays at the top of the window, or it is saved and still not seen.
+    expect(src).toMatch(/data-testid="saved-notice"[\s\S]{0,200}sticky top-2/);
   });
 });

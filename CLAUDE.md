@@ -548,7 +548,9 @@ it?… they're just going to see GoFly Texas was calling… and then it'll pull 
   does not walk through every save), and the page prints the line from `lib/savedNotice.ts`
   ("Saved. …" or "Not saved. …" with the reason). `lib/__tests__/savedNotice.test.ts` fails on an
   action there with a bare `return;` or a code the page does not know. The add-a-phone form still
-  answers inside the form.
+  answers inside the form. The line is `sticky` at the top of the window: the first live check
+  (12/7) pressed "Save the usual week" at the foot of the ring order and the line was printed at
+  the top of the page, out of sight.
 - **"I've reached out" outlined in blue, then green (04) was already live** when the call
   happened: Jim was retelling the 12/1 meeting, and that change shipped the morning of 12/2 (PR #24).
 - Not built: a text when a reminder comes due (02; nothing can be texted until the texting
