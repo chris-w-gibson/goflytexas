@@ -20,6 +20,7 @@ import {
   ringThroughPageWords,
   ringThroughTimeoutSec,
 } from '@/lib/voice/ringThrough';
+import { savedNotice } from '@/lib/savedNotice';
 import { addDays, dayLabel } from '@/lib/voice/onCall';
 import { reservedNumbers, routingMode } from '@/lib/voice/twilio';
 import {
@@ -202,8 +203,9 @@ function PersonRow({
   );
 }
 
-export default async function OnCallPage() {
+export default async function OnCallPage({ searchParams }: { searchParams?: { saved?: string | string[] } }) {
   const session = await getSessionFromCookies();
+  const saved = savedNotice(searchParams?.saved);
   const now = new Date();
   const today = rotationDay(now);
   const [rotation, handOuts, candidates] = await Promise.all([loadRotation(today), recentHandOuts(), ringCandidates(now)]);
@@ -234,6 +236,17 @@ export default async function OnCallPage() {
           where it stopped today.
         </p>
       </div>
+      {saved ? (
+        <p
+          role={saved.tone === 'ok' ? 'status' : 'alert'}
+          data-testid="saved-notice"
+          className={`rounded-lg border px-4 py-3 text-sm ${
+            saved.tone === 'ok' ? 'bg-green-50 border-green-200 text-green-800' : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          {saved.text}
+        </p>
+      ) : null}
 
       <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3" data-testid="rotation-status">
         <p className="text-sm text-slate-600">

@@ -516,10 +516,10 @@ it?… they're just going to see GoFly Texas was calling… and then it'll pull 
   Sent an email. Each opens `/ack?token=…&did=<outcome>` with that box ticked. A link only shows
   the form and nothing is recorded until Save, so a mail scanner opening them records nothing.
   `/ack` needs no sign-in and never did; it now says so.
-- **Follow-up reminder ("just like the iPhone follow up").** On `/ack`: Later today (three hours
-  on, offered until it would land after 7 PM), Tomorrow morning (9 AM), Tomorrow afternoon (2 PM),
-  Next week, Next month, or a picked day and time, all Central. Rules are pure in
-  `lib/followUpReminder.ts` (`remindChoices`, `remindPlan`, `followUpAfterTouch`); the time lives on
+- **Follow-up reminder ("just like the iPhone follow up").** On `/ack`: one box, a picked day and
+  time, Central (the ready-made times shipped that afternoon were taken out the same week: see
+  "Jim's 12/2 call" below). Rules are pure in
+  `lib/followUpReminder.ts` (`remindPlan`, `followUpAfterTouch`); the time lives on
   `leads.follow_up_at` with `follow_up_set_by` and `follow_up_reminded_at` (migration `0018`,
   hand-applied like 0006-0017 **before** the deploy: every read of `leads` names the columns). It is
   written into the note too. Logging a touch after the time has come clears it unless a new one is
@@ -532,3 +532,26 @@ it?… they're just going to see GoFly Texas was calling… and then it'll pull 
   reminder arrives up to an hour before its time and not after it. A reminder is claimed before its
   email is sent and released when the email fails. Archived leads are not reminded.
 - Not done: the same phone shape in EnviroLink ("all apps"); an "add to my phone's calendar" file.
+
+## Jim's 12/2 call (requirements: `docs/meetings/requirements/call-jim_2026-12-02.md`, GFT-1202B-01..06)
+
+- **The reminder is one choice: the day and the time (01).** Jim: "why don't we just make it one
+  option and they pick the date and time… remind me on this day at this time". `/ack` has one
+  `datetime-local` box (`remindAt`) and, when a reminder is set, a "Clear the reminder" tick
+  (`remindClear`). `remindPlan(picked, clear, now)`: a time in the box sets or moves it, the tick
+  clears it, an empty box and no tick keeps what is set; a time in the box wins over the tick.
+  `remindChoices` and the ready-made times are gone.
+- **Every button on the two On call pages says what it did (06).** Jim entered the on-call numbers,
+  came back and thought they had not saved; only the cell box on Users said "Saved". The actions in
+  `app/admin/on-call/actions.ts` and `ring-order/actions.ts` no longer return quietly: each ends in
+  `back('<code>')`, which comes back to the page with `?saved=<code>` (a replace, so the Back button
+  does not walk through every save), and the page prints the line from `lib/savedNotice.ts`
+  ("Saved. …" or "Not saved. …" with the reason). `lib/__tests__/savedNotice.test.ts` fails on an
+  action there with a bare `return;` or a code the page does not know. The add-a-phone form still
+  answers inside the form.
+- **"I've reached out" outlined in blue, then green (04) was already live** when the call
+  happened: Jim was retelling the 12/1 meeting, and that change shipped the morning of 12/2 (PR #24).
+- Not built: a text when a reminder comes due (02; nothing can be texted until the texting
+  registration), several reminders on one lead (03; one `leads.follow_up_at` today, so a second
+  reminder replaces the first), moving the phone line (05; ring-through and callback have still
+  never taken a live call).
