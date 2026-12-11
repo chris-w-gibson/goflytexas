@@ -69,9 +69,9 @@ async function ringFrom(deps: RingDeps, parentSid: string, start: RingThroughSta
 /** The assistant asked for a person to be rung. Once per call. */
 export async function startRingThrough(
   deps: RingDeps,
-  i: { parentSid: string; plan: RingPerson[]; callerName: string | null; controlUrl: string | null },
+  i: { parentSid: string; plan: RingPerson[]; callerName: string | null; controlUrl: string | null; unasked?: boolean },
 ): Promise<'ringing' | 'missed' | 'already' | 'changed'> {
-  const state = firstRing({ plan: i.plan, callerName: i.callerName, controlUrl: i.controlUrl, now: deps.now() });
+  const state = firstRing({ plan: i.plan, callerName: i.callerName, controlUrl: i.controlUrl, now: deps.now(), unasked: i.unasked });
   if (!(await deps.store.begin(i.parentSid, state))) return 'already';
   if (state.state !== 'ringing') return 'missed';
   return ringFrom(deps, i.parentSid, state);

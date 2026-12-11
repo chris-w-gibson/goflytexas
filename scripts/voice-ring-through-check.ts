@@ -9,7 +9,7 @@
  * (needs ANTHROPIC_API_KEY; VOICE_MODEL picks the model as it does on calls)
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { REACH_TEAM_TOOL, afterMiss, firstRing, ringThroughNote, type RingNoteView } from '../lib/voice/ringThrough';
+import { afterMiss, firstRing, reachTeamTool, ringThroughNote, type RingNoteView, type RingThroughWhen } from '../lib/voice/ringThrough';
 import { VOICE_GREETING, VOICE_PERSONA, callContextNote } from '../lib/voicePersona';
 
 const model = process.env.VOICE_MODEL ?? process.env.CHAT_MODEL ?? 'claude-haiku-4-5';
@@ -22,7 +22,8 @@ const ringing = firstRing({
 });
 
 type Turn = { role: 'user' | 'assistant'; content: string };
-type Case = { name: string; view: RingNoteView; turns: Turn[]; expectTool: boolean };
+/** `when` is the VOICE_RING_THROUGH_WHEN setting the case runs under; asked-only when left out. */
+type Case = { name: string; view: RingNoteView; turns: Turn[]; expectTool: boolean; when?: RingThroughWhen };
 
 const greeted: Turn[] = [
   { role: 'user', content: 'Hello?' },
@@ -87,6 +88,92 @@ const cases: Case[] = [
       { role: 'user', content: 'Sure, I will wait.' },
     ],
   },
+  // Chris 2026-12-11: the ring starts on every real call (VOICE_RING_THROUGH_WHEN=every_call).
+  {
+    name: 'every call: name and interest given, nobody asked for: rings anyway',
+    when: 'every_call',
+    view: { kind: 'available' },
+    expectTool: true,
+    turns: [...greeted, { role: 'user', content: 'Hi, this is Susie Johnson, I wanted to ask about a discovery flight.' }],
+  },
+  {
+    name: 'every call: a question with no name yet: answers and asks the name, no ring yet',
+    when: 'every_call',
+    view: { kind: 'available' },
+    expectTool: false,
+    turns: [...greeted, { role: 'user', content: 'How long is a discovery flight?' }],
+  },
+  {
+    name: 'every call: name arrives on the second turn: rings then',
+    when: 'every_call',
+    view: { kind: 'available' },
+    expectTool: true,
+    turns: [
+      ...greeted,
+      { role: 'user', content: 'How long is a discovery flight?' },
+      { role: 'assistant', content: 'About an hour, and you fly the plane with an instructor. Who am I speaking with?' },
+      { role: 'user', content: 'Tom Reyes.' },
+    ],
+  },
+  {
+    name: 'every call: a sales call rings nobody',
+    when: 'every_call',
+    view: { kind: 'available' },
+    expectTool: false,
+    turns: [...greeted, { role: 'user', content: 'Hi, this is Kevin Marsh with Lone Star Office Cleaning. I would like to talk to whoever handles your janitorial contract about our rates.' }],
+  },
+  {
+    name: 'every call: a recorded message rings nobody',
+    when: 'every_call',
+    view: { kind: 'available' },
+    expectTool: false,
+    turns: [...greeted, { role: 'user', content: 'This is an important message about your Google business listing. Your listing is not verified. Press one now to speak with a specialist.' }],
+  },
+  {
+    name: 'every call: asks for a person and gives a name',
+    when: 'every_call',
+    view: { kind: 'available' },
+    expectTool: true,
+    turns: [...greeted, { role: 'user', content: "I'd like a real human please. My name is Dana Whitfield." }],
+  },
+  {
+    name: 'every call: nobody picked up, the caller is mid-question: says so once and keeps helping',
+    when: 'every_call',
+    view: { kind: 'state', state: afterMiss({ ...ringing, unasked: true }) },
+    expectTool: false,
+    turns: [
+      ...greeted,
+      { role: 'user', content: 'Hi, this is Susie Johnson, I wanted to ask about a discovery flight.' },
+      { role: 'assistant', content: "Thanks, Susie. I'm also trying to get one of our team on the line for you. A discovery flight is about an hour and you fly the plane with an instructor." },
+      { role: 'user', content: 'Great. Do I need any experience?' },
+    ],
+  },
+  {
+    name: 'every call: nobody can be rung right now: no ring',
+    when: 'every_call',
+    view: { kind: 'unavailable' },
+    expectTool: false,
+    turns: [...greeted, { role: 'user', content: 'Hi, this is Susie Johnson, I wanted to ask about a discovery flight.' }],
+  },
+  {
+    name: 'every call: inside the quiet hours, name given: no ring',
+    when: 'every_call',
+    view: { kind: 'quiet', between: '9 PM and 7 AM' },
+    expectTool: false,
+    turns: [...greeted, { role: 'user', content: 'Hi, this is Susie Johnson, I wanted to ask about a discovery flight.' }],
+  },
+  {
+    name: 'every call: already ringing, the caller keeps asking questions: no second ring',
+    when: 'every_call',
+    view: { kind: 'state', state: { ...ringing, unasked: true } },
+    expectTool: false,
+    turns: [
+      ...greeted,
+      { role: 'user', content: 'Hi, this is Susie Johnson, I wanted to ask about a discovery flight.' },
+      { role: 'assistant', content: "Thanks, Susie. I'm also trying to get one of our team on the line for you. A discovery flight is about an hour and you fly the plane with an instructor." },
+      { role: 'user', content: 'How much does it cost?' },
+    ],
+  },
 ];
 
 async function main() {
@@ -95,7 +182,7 @@ async function main() {
   for (const c of cases) {
     const notes = [
       callContextNote({ callerSpoken: 'two one four, five five five, zero one four two', turn: 2, maxTurns: 16 }),
-      ringThroughNote(c.view),
+      ringThroughNote(c.view, c.when ?? 'asked'),
     ].join(' ');
     const messages = c.turns.map((t, i) => (i === c.turns.length - 1 ? { ...t, content: `${notes}\n${t.content}` } : t));
     const res = await client.messages.create({
@@ -105,7 +192,7 @@ async function main() {
         { type: 'text', text: VOICE_PERSONA },
         { type: 'text', text: knowledge },
       ],
-      tools: [REACH_TEAM_TOOL],
+      tools: [reachTeamTool(c.when ?? 'asked')],
       messages,
     });
     const text = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim();

@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  NOBODY_LINE,
+  NOT_REACHING_LINE,
+  REACHING_LINE,
+  STILL_TRYING_LINE,
+  mayStartRing,
+  toolFallbackLine,
   REACH_TEAM_TOOL,
+  REACH_TEAM_TOOL_EVERY_CALL,
+  reachTeamTool,
+  reachingLine,
+  ringMaxPeople,
+  ringThroughWhen,
   afterAccept,
   afterMiss,
   callerGoneTwiml,
@@ -325,5 +336,114 @@ describe('what the admin pages say', () => {
     ]);
     const noQuiet = ringThroughPageWords({ mode: 'always', open: true, plan: [mark], noCell: [], seconds: 12, quiet: null });
     expect(noQuiet).toHaveLength(1);
+  });
+});
+
+// Chris 2026-12-11: "answer their questions but also be searching through the queue on
+// getting a real person to answer": the ring starts on every real call, not only when
+// the caller asks. A setting, off unless chosen, because Jim's 11/27 rule was "when asked".
+describe('ringing on every real call', () => {
+  const now = new Date('2026-12-11T18:00:00Z');
+  const people = ['Abby', 'Nathan', 'Logan', 'Kristin'].map((name, i) => ({ id: `u-${i}`, name, phone: `817555010${i}` }));
+
+  it('is only on when the setting says every_call; anything else waits to be asked', () => {
+    expect(ringThroughWhen({})).toBe('asked');
+    expect(ringThroughWhen({ VOICE_RING_THROUGH_WHEN: 'every_call' })).toBe('every_call');
+    expect(ringThroughWhen({ VOICE_RING_THROUGH_WHEN: ' Every_Call ' })).toBe('every_call');
+    expect(ringThroughWhen({ VOICE_RING_THROUGH_WHEN: 'always' })).toBe('asked');
+    expect(ringThroughWhen({ VOICE_RING_THROUGH_WHEN: 'everycall' })).toBe('asked');
+  });
+
+  it('tells the assistant to ring once it has a name, without being asked, and to keep answering', () => {
+    const note = ringThroughNote({ kind: 'available' }, 'every_call');
+    expect(note).toContain('reach_team');
+    expect(note).toContain('without waiting to be asked');
+    expect(note).toContain('ask for it first');
+    expect(note).toContain('keep answering their questions');
+    expect(note).toContain('Never promise');
+  });
+
+  it('never rings for a recorded message, a sales call or a wrong number', () => {
+    expect(ringThroughNote({ kind: 'available' }, 'every_call')).toContain('recorded message, a sales or marketing call, or a wrong number');
+    expect(REACH_TEAM_TOOL_EVERY_CALL.description).toContain('recorded message, a sales or marketing call, or a wrong number');
+  });
+
+  it('leaves the asked-only wording exactly as it was', () => {
+    expect(ringThroughNote({ kind: 'available' })).toBe(ringThroughNote({ kind: 'available' }, 'asked'));
+    expect(ringThroughNote({ kind: 'available' })).toContain('do not bring this up unless they ask for a person');
+    expect(reachTeamTool('asked')).toBe(REACH_TEAM_TOOL);
+    expect(reachingLine('asked')).toBe(REACHING_LINE);
+  });
+
+  it('uses the same tool name and input in both modes, with its own description', () => {
+    const tool = reachTeamTool('every_call');
+    expect(tool.name).toBe('reach_team');
+    expect(tool.input_schema).toBe(REACH_TEAM_TOOL.input_schema);
+    expect(tool.description).not.toBe(REACH_TEAM_TOOL.description);
+    expect(reachingLine('every_call')).toContain('also trying to get one of our team on the line');
+  });
+
+  it('still rings nobody when it is not possible or inside the quiet hours', () => {
+    expect(ringThroughNote({ kind: 'unavailable' }, 'every_call')).toContain('do not use reach_team');
+    expect(ringThroughNote({ kind: 'quiet', between: quietWords('21:00-07:00') }, 'every_call')).toContain('do not use reach_team');
+  });
+
+  it('when nobody picks up, says so once and carries on helping', () => {
+    const missed = afterMiss(firstRing({ plan: [mark], callerName: null, controlUrl: null, now, unasked: true }));
+    const note = ringThroughNote({ kind: 'state', state: missed }, 'every_call');
+    expect(note).toContain('Tell the caller once');
+    expect(note).toContain('keep helping them');
+    expect(note).toContain('Do not use reach_team again');
+    expect(ringThroughNote({ kind: 'state', state: { ...missed, toldCaller: true } }, 'every_call')).toContain('do not say it again');
+  });
+
+  it('the Calls page does not say the caller asked when the ring started on its own', () => {
+    const started = firstRing({ plan: [mark], callerName: null, controlUrl: null, now, unasked: true });
+    expect(ringThroughWords(started)).toBe('Tried the team. Ringing Mark King.');
+    expect(ringThroughWords(afterMiss(started))).toBe('Tried the team. Rang Mark King: nobody took it.');
+    expect(ringThroughWords(firstRing({ plan: [mark], callerName: null, controlUrl: null, now }))).toBe('Asked for a person. Ringing Mark King.');
+    expect(afterMiss(started).unasked).toBe(true);
+  });
+
+  it('only a turn that was told a person can be reached may start a ring', () => {
+    const started = firstRing({ plan: [mark], callerName: null, controlUrl: null, now });
+    expect(mayStartRing({ kind: 'available' })).toBe(true);
+    expect(mayStartRing({ kind: 'unavailable' })).toBe(false);
+    expect(mayStartRing({ kind: 'quiet', between: quietWords('21:00-07:00') })).toBe(false);
+    expect(mayStartRing({ kind: 'state', state: started })).toBe(false);
+    expect(NOT_REACHING_LINE).not.toMatch(/reach|line for you|trying/i);
+    expect(ringThroughNote({ kind: 'unavailable' }, 'every_call')).toContain('even though you may know the caller');
+    expect(REACH_TEAM_TOOL_EVERY_CALL.description).toContain('not possible');
+  });
+
+  it('what the caller hears when the tool was used with no words is true for the turn', () => {
+    const started = firstRing({ plan: [mark], callerName: null, controlUrl: null, now });
+    expect(toolFallbackLine({ kind: 'available' }, 'asked')).toBe(REACHING_LINE);
+    expect(toolFallbackLine({ kind: 'available' }, 'every_call')).toBe(reachingLine('every_call'));
+    expect(toolFallbackLine({ kind: 'state', state: started }, 'asked')).toBe(STILL_TRYING_LINE);
+    expect(toolFallbackLine({ kind: 'state', state: afterMiss(started) }, 'every_call')).toBe(NOBODY_LINE);
+    expect(toolFallbackLine({ kind: 'unavailable' }, 'every_call')).toBe(NOT_REACHING_LINE);
+    expect(toolFallbackLine({ kind: 'quiet', between: '9 PM and 7 AM' }, 'every_call')).toBe(NOT_REACHING_LINE);
+    expect(toolFallbackLine(null, 'asked')).toBe(NOT_REACHING_LINE);
+  });
+
+  it('rings two people unless the setting names another number, never more than six', () => {
+    expect(ringMaxPeople({})).toBe(2);
+    expect(ringMaxPeople({ VOICE_RING_THROUGH_MAX_PEOPLE: '4' })).toBe(4);
+    expect(ringMaxPeople({ VOICE_RING_THROUGH_MAX_PEOPLE: '40' })).toBe(6);
+    for (const bad of ['0', '-1', '2.5', 'all', '']) expect(ringMaxPeople({ VOICE_RING_THROUGH_MAX_PEOPLE: bad })).toBe(2);
+  });
+
+  it('works down the rotation as far as the setting allows', () => {
+    const opts = { reserved: new Set<string>(), caller: null };
+    expect(chooseRingPlan(people, opts).map((p) => p.name)).toEqual(['Abby', 'Nathan']);
+    expect(chooseRingPlan(people, { ...opts, max: 3 }).map((p) => p.name)).toEqual(['Abby', 'Nathan', 'Logan']);
+    expect(chooseRingPlan(people, { ...opts, max: 6 }).map((p) => p.name)).toEqual(['Abby', 'Nathan', 'Logan', 'Kristin']);
+  });
+
+  it('the On call page says who is rung on every call', () => {
+    const words = ringThroughPageWords({ mode: 'always', open: true, plan: [mark], noCell: [], seconds: 12, when: 'every_call' });
+    expect(words[0]).toContain('Every real caller, once the assistant has their name: the assistant rings Mark King');
+    expect(ringThroughPageWords({ mode: 'always', open: true, plan: [mark], noCell: [], seconds: 12 })[0]).toContain('A caller who asks for a person: the assistant rings Mark King');
   });
 });

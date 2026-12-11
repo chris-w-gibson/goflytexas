@@ -7,11 +7,15 @@ import { ringCandidates } from '@/lib/rotationStore';
 import { completionJson, SSE_DONE, sseChunk } from '@/lib/voice/openaiSse';
 import { formatSpoken, toE164 } from '@/lib/voice/phone';
 import {
-  REACHING_LINE,
   REACH_TEAM_TOOL,
+  mayStartRing,
+  reachTeamTool,
+  toolFallbackLine,
+  ringMaxPeople,
   chooseRingPlan,
   ringThroughMode,
   ringThroughNote,
+  ringThroughWhen,
   quietWindow,
   quietWords,
   ringThroughOpen,
@@ -126,7 +130,7 @@ async function ringTurn(callerE164: string | null, now: Date): Promise<RingTurn 
     const quiet = ringThroughQuiet(now) ? quietWindow() : null;
     if (quiet) return { parentSid: live.parentSid, view: { kind: 'quiet', between: quietWords(quiet) }, plan: [] };
     const plan = ringThroughOpen(mode, now)
-      ? chooseRingPlan(await ringCandidates(now), { reserved: reservedNumbers(), caller: callerE164 })
+      ? chooseRingPlan(await ringCandidates(now), { reserved: reservedNumbers(), caller: callerE164, max: ringMaxPeople() })
       : [];
     return { parentSid: live.parentSid, view: { kind: plan.length > 0 ? 'available' : 'unavailable' }, plan };
   } catch (err) {
@@ -229,14 +233,18 @@ export async function POST(req: NextRequest) {
   const notes = [callContextNote({ callerSpoken: formatSpoken(callerE164), turn, maxTurns })];
   if (turn >= maxTurns) notes.push(wrapUpInstruction('turns'));
   const ring = await ringTurn(callerE164, new Date());
-  if (ring) notes.push(ringThroughNote(ring.view));
+  // When the ring starts: only when asked (the default) or on every real call.
+  const when = ringThroughWhen();
+  if (ring) notes.push(ringThroughNote(ring.view, when));
   const last = history[history.length - 1];
   last.content = `${notes.join(' ')}\n${last.content}`;
 
   // The assistant used reach_team: start ringing, once, without holding up its answer.
   let reachHandled = false;
   const onReach = (input: unknown) => {
-    if (reachHandled || !ring?.parentSid || ring.view.kind === 'state') return;
+    // Only a turn that was told a person can be reached may start a ring: the model has been
+    // seen to reach for the tool on a turn that said nobody can be rung (check script, 12/11).
+    if (reachHandled || !ring?.parentSid || !mayStartRing(ring.view)) return;
     reachHandled = true;
     const parentSid = ring.parentSid;
     const monitor = (loose.call as { monitor?: { controlUrl?: unknown } } | undefined)?.monitor;
@@ -247,6 +255,7 @@ export async function POST(req: NextRequest) {
         plan: ring.plan,
         callerName: spokenName((input as { caller_name?: unknown } | null)?.caller_name),
         controlUrl: trustedControlUrl(monitor?.controlUrl),
+        unasked: when === 'every_call',
       });
       console.log('voice llm ring-through', callId, result, ring.plan.length);
     })().catch((err) => console.error('voice llm: ring-through start failed', err));
@@ -266,7 +275,7 @@ export async function POST(req: NextRequest) {
       system: voiceSystemBlocks(knowledge),
       messages: history,
       // Offered on every turn while the feature is on, so the cached prefix is the same turn to turn.
-      ...(ring ? { tools: [REACH_TEAM_TOOL] } : {}),
+      ...(ring ? { tools: [reachTeamTool(when)] } : {}),
     });
   } catch (err) {
     console.error('voice llm: failed to start stream', err);
@@ -290,7 +299,7 @@ export async function POST(req: NextRequest) {
         (b: Anthropic.ContentBlock) => b.type === 'tool_use' && b.name === REACH_TEAM_TOOL.name,
       );
       if (reach && reach.type === 'tool_use') onReach(reach.input);
-      return NextResponse.json(completionJson(id, MODEL_NAME, text || (reach ? REACHING_LINE : VOICE_ERROR_MESSAGE)));
+      return NextResponse.json(completionJson(id, MODEL_NAME, text || (reach ? toolFallbackLine(ring?.view, when) : VOICE_ERROR_MESSAGE)));
     } catch (err) {
       console.error('voice llm: completion failed', err);
       return NextResponse.json(completionJson(id, MODEL_NAME, VOICE_ERROR_MESSAGE));
@@ -324,7 +333,7 @@ export async function POST(req: NextRequest) {
       stream.on('contentBlock', (block: Anthropic.ContentBlock) => {
         if (block.type !== 'tool_use' || block.name !== REACH_TEAM_TOOL.name) return;
         // The assistant started the ring without a word: say the line for it.
-        if (firstDelta) safeEnqueue(sseChunk(id, MODEL_NAME, REACHING_LINE, null));
+        if (firstDelta) safeEnqueue(sseChunk(id, MODEL_NAME, toolFallbackLine(ring?.view, when), null));
         onReach(block.input);
       });
       stream.on('text', (delta: string) => {

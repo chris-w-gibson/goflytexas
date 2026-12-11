@@ -14,9 +14,11 @@ import {
 import { loadRotation, recentHandOuts, ringCandidates, rotationDay } from '@/lib/rotationStore';
 import {
   chooseRingPlan,
+  ringMaxPeople,
   ringThroughMode,
   quietWindow,
   ringThroughOpen,
+  ringThroughWhen,
   ringThroughPageWords,
   ringThroughTimeoutSec,
 } from '@/lib/voice/ringThrough';
@@ -213,10 +215,11 @@ export default async function OnCallPage({ searchParams }: { searchParams?: { sa
   const ringWords = ringThroughPageWords({
     mode: ringMode,
     open: ringThroughOpen(ringMode, now),
-    plan: chooseRingPlan(candidates, { reserved: reservedNumbers(), caller: null }),
+    plan: chooseRingPlan(candidates, { reserved: reservedNumbers(), caller: null, max: ringMaxPeople() }),
     noCell: candidates.filter((c) => !c.phone).map((c) => c.name),
     seconds: ringThroughTimeoutSec(),
     quiet: quietWindow(),
+    when: ringThroughWhen(),
   });
   const people = inOrder(rotation.people);
   const working = people.filter((p) => !isOff(p.id, today, rotation.daysOff));
