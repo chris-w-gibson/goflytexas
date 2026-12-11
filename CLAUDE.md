@@ -557,3 +557,31 @@ it?… they're just going to see GoFly Texas was calling… and then it'll pull 
   registration), several reminders on one lead (03; one `leads.follow_up_at` today, so a second
   reminder replaces the first), moving the phone line (05; ring-through and callback have still
   never taken a live call).
+
+## Ringing on every real call (Chris 2026-12-11)
+
+Chris, the night before the main number moves onto this line: "we want to answer their
+questions but also be searching through the queue on getting a real person to answer."
+Until now the assistant rang a person only when the caller asked for one (Jim 11/27).
+
+- **`VOICE_RING_THROUGH_WHEN`**: `asked` (the default, unchanged) or `every_call`. In
+  `every_call` the assistant uses `reach_team` as soon as it has the caller's name, without
+  being asked, says it is also trying to get one of the team on the line, and keeps answering.
+  A recorded message, a sales call or a wrong number rings nobody. Any other value reads as
+  `asked`, so a typo cannot start ringing cells on every call. It does nothing while
+  `VOICE_RING_THROUGH` is off.
+- **`VOICE_RING_THROUGH_MAX_PEOPLE`**: how many people one call may ring, in rotation order.
+  Two unless set (Jim: "two's enough"), six at most. Chris wants to be able to go further
+  down the list; which number stands is his and Jim's to settle.
+- **Only a turn told "reaching a person is possible" can start a ring** (`mayStartRing`). The
+  model was seen to reach for the tool on a turn that said nobody could be rung; the route
+  now ignores that, and what the caller hears when the tool is used with no words is chosen
+  per turn (`toolFallbackLine`), so "I am trying to reach someone" is never said when nobody
+  is being rung.
+- A ring that started on its own is marked `unasked` on `calls.ring_through`, and the Calls
+  page says "Tried the team." where it used to say "Asked for a person."
+- When nobody picks up on an every-call ring the assistant says so once and carries on
+  helping; a caller who asked is still taken straight to a message.
+- Checked with `scripts/voice-ring-through-check.ts` (17 made-up calls against the voice
+  model itself, nothing rung): four runs in a row as expected after the guard went in.
+  **Like the rest of ring-through it has never taken a live call.**

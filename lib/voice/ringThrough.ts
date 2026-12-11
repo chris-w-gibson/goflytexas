@@ -76,6 +76,32 @@ export const PRESS_ONE_SECONDS = 6;
 /** Jim: "I don't want to go down the list like try one, try two, try three, try four… two's enough." */
 export const RING_THROUGH_MAX_PEOPLE = 2;
 
+/**
+ * How many people one call may ring, in rotation order (`VOICE_RING_THROUGH_MAX_PEOPLE`).
+ * Two unless set (Jim's rule above); Chris 2026-12-11 wants the call to be able to work
+ * further down the list, so it is a setting. Never more than six: at twelve seconds each
+ * that is over a minute of somebody's phone ringing for one caller.
+ */
+export function ringMaxPeople(env: Env = process.env): number {
+  const n = Number((env.VOICE_RING_THROUGH_MAX_PEOPLE ?? '').trim());
+  return Number.isInteger(n) && n >= 1 ? Math.min(6, n) : RING_THROUGH_MAX_PEOPLE;
+}
+
+/**
+ * When the assistant starts the ring (`VOICE_RING_THROUGH_WHEN`):
+ * - `asked` (the default, Jim 2026-11-27): only when the caller asks for a person.
+ * - `every_call` (Chris 2026-12-11: "answer their questions but also be searching through
+ *   the queue on getting a real person to answer"): on every real call, as soon as the
+ *   assistant has the caller's name, without waiting to be asked. A recorded message, a
+ *   sales call or a wrong number rings nobody.
+ * Anything else reads as `asked`, so a typo cannot start ringing cells on every call.
+ */
+export type RingThroughWhen = 'asked' | 'every_call';
+
+export function ringThroughWhen(env: Env = process.env): RingThroughWhen {
+  return (env.VOICE_RING_THROUGH_WHEN ?? '').trim().toLowerCase() === 'every_call' ? 'every_call' : 'asked';
+}
+
 export type RingPerson = { userId: string; name: string; number: string };
 
 /**
@@ -99,6 +125,8 @@ export type RingThroughState = {
   controlUrl?: string | null;
   /** The caller has heard that nobody could be reached. */
   toldCaller?: boolean;
+  /** The ring started on its own (every-call mode); the caller did not ask for a person. */
+  unasked?: boolean;
 };
 
 /**
@@ -108,8 +136,9 @@ export type RingThroughState = {
  */
 export function chooseRingPlan(
   comingUp: { id: string; name: string; phone: string | null }[],
-  opts: { reserved: ReadonlySet<string>; caller: string | null },
+  opts: { reserved: ReadonlySet<string>; caller: string | null; max?: number },
 ): RingPerson[] {
+  const max = opts.max ?? RING_THROUGH_MAX_PEOPLE;
   const out: RingPerson[] = [];
   const seen = new Set<string>();
   for (const p of comingUp) {
@@ -117,7 +146,7 @@ export function chooseRingPlan(
     if (!number || opts.reserved.has(number) || number === opts.caller || seen.has(number)) continue;
     seen.add(number);
     out.push({ userId: p.id, name: p.name, number });
-    if (out.length === RING_THROUGH_MAX_PEOPLE) break;
+    if (out.length >= max) break;
   }
   return out;
 }
@@ -127,6 +156,8 @@ export function firstRing(i: {
   callerName: string | null;
   controlUrl: string | null;
   now: Date;
+  /** True when the ring started without the caller asking (every-call mode). */
+  unasked?: boolean;
 }): RingThroughState {
   return {
     state: i.plan.length > 0 ? 'ringing' : 'missed',
@@ -136,6 +167,7 @@ export function firstRing(i: {
     callerName: i.callerName,
     startedAt: i.now.toISOString(),
     controlUrl: i.controlUrl,
+    ...(i.unasked ? { unasked: true } : {}),
   };
 }
 
@@ -180,22 +212,24 @@ export function ringOutcome(s: RingThroughState | null | undefined): RingOutcome
 export function ringThroughWords(s: RingThroughState | null | undefined): string | null {
   if (!s) return null;
   const names = (people: RingPerson[]) => people.map((p) => p.name).join(', then ');
+  // A ring that started on its own must not read as the caller asking.
+  const lead = s.unasked ? 'Tried the team.' : 'Asked for a person.';
   switch (s.state) {
     case 'connected': {
       const missed = s.plan.slice(0, s.step);
       const took = s.answeredName ?? s.plan[s.step]?.name ?? 'someone';
       return missed.length
-        ? `Asked for a person. Rang ${names(missed)} (no answer), then ${took} took the call.`
-        : `Asked for a person. ${took} took the call.`;
+        ? `${lead} Rang ${names(missed)} (no answer), then ${took} took the call.`
+        : `${lead} ${took} took the call.`;
     }
     case 'missed':
       return s.plan.length
-        ? `Asked for a person. Rang ${names(s.plan)}: nobody took it.`
-        : 'Asked for a person. Nobody could be rung.';
+        ? `${lead} Rang ${names(s.plan)}: nobody took it.`
+        : `${lead} Nobody could be rung.`;
     case 'ended':
-      return `Asked for a person. The caller left while ${names(s.plan.slice(0, s.step + 1))} was being rung.`;
+      return `${lead} The caller left while ${names(s.plan.slice(0, s.step + 1))} was being rung.`;
     default:
-      return `Asked for a person. Ringing ${s.plan[s.step]?.name ?? 'the team'}.`;
+      return `${lead} Ringing ${s.plan[s.step]?.name ?? 'the team'}.`;
   }
 }
 
@@ -212,10 +246,13 @@ export function ringThroughPageWords(i: {
   seconds: number;
   /** The quiet window in force ("21:00-07:00"), or null when there is none. */
   quiet?: string | null;
+  /** When the ring starts; `asked` when left out. */
+  when?: RingThroughWhen;
 }): string[] {
   if (i.mode === 'off') {
     return ['Ringing a person through is switched off: a caller who asks for a person is offered a callback.'];
   }
+  const everyCall = i.when === 'every_call';
   const lines: string[] = [];
   if (i.plan.length === 0) {
     lines.push(
@@ -224,7 +261,7 @@ export function ringThroughPageWords(i: {
   } else {
     const who = i.plan.map((p) => p.name).join(', then ');
     lines.push(
-      `A caller who asks for a person: the assistant rings ${who} (${i.seconds} seconds each) and keeps talking meanwhile. Press 1 to take the call. Someone who does not pick up keeps their turn; whoever takes a call that was not their turn is passed over when their own turn comes.`,
+      `${everyCall ? 'Every real caller, once the assistant has their name' : 'A caller who asks for a person'}: the assistant rings ${who} (${i.seconds} seconds each) and keeps talking meanwhile. Press 1 to take the call. Someone who does not pick up keeps their turn; whoever takes a call that was not their turn is passed over when their own turn comes.`,
     );
   }
   if (i.plan.length > 0 && !i.open && i.mode === 'business_hours') {
@@ -262,8 +299,57 @@ export const REACH_TEAM_TOOL = {
   },
 };
 
+/**
+ * The same tool when the ring starts on every real call. Its own constant, so the
+ * prompt prefix stays the same from turn to turn within a mode.
+ */
+export const REACH_TEAM_TOOL_EVERY_CALL = {
+  ...REACH_TEAM_TOOL,
+  description:
+    'Start ringing a GoFlyTexas team member so the caller can be put through to a person. Use it only on a turn whose call details say reaching a person is possible: then use it as soon as you know the caller\'s name, without waiting to be asked, and at most once per call. If the call details say reaching a person is not possible, or that nobody takes calls at this hour, never use it, whatever else you know. Never use it for a recorded message, a sales or marketing call, or a wrong number. It returns nothing: say one short sentence telling the caller you are also trying to get one of the team on the line, and keep helping.',
+};
+
+export function reachTeamTool(when: RingThroughWhen) {
+  return when === 'every_call' ? REACH_TEAM_TOOL_EVERY_CALL : REACH_TEAM_TOOL;
+}
+
 /** Said when the assistant started the ring without saying anything itself. */
 export const REACHING_LINE = 'Let me try to reach someone for you. I can keep helping while I do.';
+
+/** The same, when the caller did not ask: the ring started on its own. */
+export const REACHING_LINE_EVERY_CALL =
+  "I'm also trying to get one of our team on the line for you. I can keep helping while I do.";
+
+export function reachingLine(when: RingThroughWhen): string {
+  return when === 'every_call' ? REACHING_LINE_EVERY_CALL : REACHING_LINE;
+}
+
+/**
+ * Said when the assistant reached for the tool on a turn it was told not to (nobody can be
+ * rung, or it is inside the quiet hours) and said nothing itself. Nobody is rung, so the
+ * caller must not be told that someone is being reached.
+ */
+export const NOT_REACHING_LINE = 'Thanks. What can I help you with today?';
+
+/** May this turn's use of the tool start a ring? Only when the turn's note said it was possible. */
+export function mayStartRing(view: RingNoteView): boolean {
+  return view.kind === 'available';
+}
+
+/** Said when the assistant reached for the tool again while a phone was already ringing. */
+export const STILL_TRYING_LINE = "I'm still trying to reach someone. I can keep helping while I do.";
+
+/**
+ * What the caller hears when the assistant used the tool and said nothing itself. It has
+ * to be true for the turn: "trying to reach someone" only when a ring starts or is under
+ * way, never when nobody can be rung.
+ */
+export function toolFallbackLine(view: RingNoteView | null | undefined, when: RingThroughWhen): string {
+  if (!view) return NOT_REACHING_LINE;
+  if (view.kind === 'available') return reachingLine(when);
+  if (view.kind === 'state') return view.state.state === 'ringing' ? STILL_TRYING_LINE : NOBODY_LINE;
+  return NOT_REACHING_LINE;
+}
 
 /** Said to the caller when nobody took it. */
 export const NOBODY_LINE =
@@ -277,12 +363,17 @@ export type RingNoteView =
   | { kind: 'state'; state: RingThroughState };
 
 /** Volatile per-turn note for the assistant; rides on the last user message like the call details. */
-export function ringThroughNote(view: RingNoteView): string {
+export function ringThroughNote(view: RingNoteView, when: RingThroughWhen = 'asked'): string {
+  if (view.kind === 'available' && when === 'every_call') {
+    return "[Reaching a person is possible on this call, and the team wants a person on the line for every real caller. As soon as you know the caller's name, use the reach_team tool, once, without waiting to be asked, tell them in one short sentence that you are also trying to get one of the team on the line, and keep answering their questions as usual. If you do not have their name yet, ask for it first. Do not use reach_team for a recorded message, a sales or marketing call, or a wrong number. If the caller asks for a person before you have used it, do not offer a callback: get their name and use it. Never promise that someone will pick up.]";
+  }
   if (view.kind === 'available') {
     return '[Reaching a person is possible on this call. If the caller asks to speak to a person, a human, or someone on the team: do not offer a callback. If you do not have their name yet, ask for it first. Once you have it, use the reach_team tool, once, and tell them in one short sentence that you are trying to reach someone and can keep helping while you do. Never promise that someone will pick up, and do not bring this up unless they ask for a person.]';
   }
   if (view.kind === 'unavailable') {
-    return '[Reaching a person is not possible right now: do not use reach_team. If they ask for a person, flag a priority callback as usual.]';
+    return when === 'every_call'
+      ? '[Reaching a person is not possible right now: do not use reach_team on this turn, even though you may know the caller\'s name. Help them yourself as usual, and if they ask for a person, flag a priority callback.]'
+      : '[Reaching a person is not possible right now: do not use reach_team. If they ask for a person, flag a priority callback as usual.]';
   }
   if (view.kind === 'quiet') {
     return `[Nobody on the team takes calls between ${view.between}, and it is inside those hours now: do not use reach_team. If the caller asks for a person, tell them once, in one short sentence, that no one is available to take a call at this hour and that a message is being sent to the team to call them back. Then flag a priority callback as usual. Do not promise a time.]`;
@@ -292,9 +383,15 @@ export function ringThroughNote(view: RingNoteView): string {
     return '[You are trying to reach a team member and their phone is ringing right now. Do not use reach_team again. Keep helping the caller and do not end the call unless they want to go. If they ask, say you are still trying.]';
   }
   if (s.toldCaller) {
-    return '[The caller has already been told that nobody on the team could be reached. Do not use reach_team again and do not say it again. Take their message for a priority callback.]';
+    return when === 'every_call'
+      ? '[The caller has already been told that nobody on the team could be reached. Do not use reach_team again and do not say it again. Keep helping them, and make sure you have their details for a priority callback.]'
+      : '[The caller has already been told that nobody on the team could be reached. Do not use reach_team again and do not say it again. Take their message for a priority callback.]';
   }
-  return '[Nobody on the team picked up just now. Do not use reach_team again. Tell the caller once, in one short sentence, that you could not reach anyone, then take their message for a priority callback.]';
+  // On an every-call ring the caller did not ask for a person and may still be mid-question:
+  // say it once and carry on, where a caller who asked is taken straight to a message.
+  return when === 'every_call'
+    ? '[Nobody on the team picked up just now. Do not use reach_team again. Tell the caller once, in one short sentence, that nobody on the team is free right now and that someone will call them back, then keep helping them and make sure you have their details for a priority callback.]'
+    : '[Nobody on the team picked up just now. Do not use reach_team again. Tell the caller once, in one short sentence, that you could not reach anyone, then take their message for a priority callback.]';
 }
 
 /** A name fit to be read out to a team member: letters and the marks names carry, nothing else. */
