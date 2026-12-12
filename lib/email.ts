@@ -124,8 +124,10 @@ export type CallEmailContext = {
   putThroughTo?: string | null;
   /** People whose cell was rung for this caller and who did not take it. */
   rangNoAnswer?: string[];
-  /** The caller got their answers and asked not to be called back (Jim 2026-12-01). */
+  /** A call the assistant handled, from the soft-lead list (Jim 2026-12-01, widened 12-11). */
   soft?: boolean;
+  /** On a soft lead: the caller wants a call back (true), does not (false), or the call was not read (null). */
+  callbackWanted?: boolean | null;
   /** What was said, in order, printed whole under the summary (Jim 2026-12-01). */
   transcript?: { role: 'user' | 'assistant'; text: string }[];
 };
@@ -224,6 +226,32 @@ function callLinksHtml(call: CallEmailContext, conversationShown: boolean): stri
   return links.length ? `<p style="margin:12px 0 0;font-size:14px;">${links.join(' &middot; ')}</p>` : '';
 }
 
+/**
+ * How a soft lead reads, by whether the caller wants a call back. Every call the assistant
+ * handles is a soft lead (2026-12-11), so the email has to say when a call is owed.
+ */
+export function softWords(call: Pick<CallEmailContext, 'callbackWanted'>): { subject: string; eyebrow: string; row: string } {
+  if (call.callbackWanted === true) {
+    return {
+      subject: 'Soft lead, wants a call back',
+      eyebrow: 'the assistant took the call, they want a call back',
+      row: 'The assistant took this call and they would like a call back.',
+    };
+  }
+  if (call.callbackWanted === false) {
+    return {
+      subject: 'Soft lead',
+      eyebrow: 'got their answers from the assistant, no call back asked for',
+      row: 'The assistant answered their questions and they did not ask for a call.',
+    };
+  }
+  return {
+    subject: 'Soft lead',
+    eyebrow: 'the assistant took the call',
+    row: 'The assistant took this call.',
+  };
+}
+
 /** The line above the lead's name: how the call came in and who dealt with it. Already HTML-safe. */
 export function callEyebrow(call: CallEmailContext): string {
   if (call.answeredBy === 'human') {
@@ -231,8 +259,8 @@ export function callEyebrow(call: CallEmailContext): string {
   }
   if (call.putThroughTo) return `Phone lead &mdash; asked for a person, put through to ${escape(call.putThroughTo)}`;
   if (call.rangNoAnswer?.length) return 'Phone lead &mdash; asked for a person, nobody picked up';
-  if (call.soft) return 'Soft lead &mdash; got their answers from the assistant, asked not to be called back';
-  return call.repeat ? 'Phone lead &mdash; missed call, called again' : 'Phone lead &mdash; missed call, AI answered';
+  if (call.soft) return `Soft lead &mdash; ${softWords(call).eyebrow}`;
+  return call.repeat ? 'Phone lead &mdash; called again, wants a call back' : 'Phone lead &mdash; the assistant answered, wants a call back';
 }
 
 /**
@@ -241,7 +269,7 @@ export function callEyebrow(call: CallEmailContext): string {
  * LEAD_NOTIFY_EMAILS. Built to be acted
  * on from a phone: tap-to-call, tap-to-email, and a one-click "I've reached
  * out" button that stamps the first-response time (no login needed).
- * With `opts.call` it becomes the "Missed call · AI answered" variant, or —
+ * With `opts.call` it becomes the "Call back · the assistant answered" variant, or —
  * for a live-answered call — the calmer "Answered by Jim" notes variant with
  * no urgency banner and no ack button (the human already responded).
  */
@@ -305,7 +333,7 @@ export async function sendAdminNotification(
         }
         ${call?.rangNoAnswer?.length ? `<tr><td style="padding:4px 0;color:#6b7280;">Rang, no answer</td><td>${escape(call.rangNoAnswer.join(', '))}</td></tr>` : ''}
         ${owner ? `<tr><td style="padding:4px 0;color:#6b7280;">Went to</td><td><strong>${escape(owner.name)}</strong></td></tr>` : ''}
-        ${call?.soft ? `<tr><td style="padding:4px 0;color:#6b7280;vertical-align:top;">Soft lead</td><td>They did not ask for a call. It is from the soft-lead list and did not use your turn for a regular lead.</td></tr>` : ''}
+        ${call?.soft ? `<tr><td style="padding:4px 0;color:#6b7280;vertical-align:top;">Soft lead</td><td>${softWords(call).row} It is from the soft-lead list and did not use your turn for a regular lead.</td></tr>` : ''}
         <tr><td style="padding:4px 0;color:#6b7280;">Came from</td><td>${escape(source ?? 'Direct / organic')}</td></tr>
         <tr><td style="padding:4px 0;color:#6b7280;">${call ? 'Call ended' : 'Submitted'}</td><td>${escape(new Date(lead.createdAt).toLocaleString('en-US', { timeZone: 'America/Chicago' }))} CT</td></tr>
         ${!call && lead.message ? `<tr><td style="padding:4px 0;color:#6b7280;vertical-align:top;">Message</td><td style="white-space:pre-wrap;">${escape(lead.message)}</td></tr>` : ''}
@@ -334,7 +362,7 @@ export async function sendAdminNotification(
   const subject = human
     ? `Call · ${lead.name} · ${contact} · ${interest} · answered by ${staff}`
     : call
-      ? `${call.putThroughTo ? 'Call put through' : call.soft ? 'Soft lead' : 'Missed call'} · ${lead.name} · ${contact} · ${interest}${forOwner}`
+      ? `${call.putThroughTo ? 'Call put through' : call.soft ? softWords(call).subject : 'Call back'} · ${lead.name} · ${contact} · ${interest}${forOwner}`
       : `New lead · ${lead.name} · ${contact} · ${interest}${forOwner}`;
   const { error } = await getResend().emails.send({
     from: fromAddress(),

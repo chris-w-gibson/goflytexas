@@ -255,38 +255,37 @@ describe('who a phone lead goes to', () => {
   const aiRow = () =>
     row({ platform: 'vapi', platformCallId: 'vapi-2', answeredBy: 'ai', answeredByName: null, status: 'received' });
 
-  it('hands a call the AI took to the next person and addresses the alert to them', async () => {
-    vi.mocked(calls.upsertCallEnded).mockResolvedValue(aiRow());
-    vi.mocked(handOutLeadSafely).mockResolvedValue(mark);
-    await processCallEnd(missed, {});
-    expect(handOutLeadSafely).toHaveBeenCalledWith('lead-1');
-    expect(vi.mocked(sendAdminNotification).mock.calls[0][1]!.owner).toEqual(mark);
-  });
+  // 2026-12-11, the assistant answers every call. Jim, through Chris: "once it's done, it
+  // just saves it as a soft lead that the AI got". Every call the assistant handled is a soft
+  // lead on the soft list (Jim 12/1: "a separate rotation with the same users… should not
+  // count for their normal rotation"), whatever the caller wanted.
+  const softLead = () => vi.mocked(leads.createLead).mockResolvedValue({ ...lead, soft: true } as Lead);
 
-  // Jim 2026-12-01: "soft leads where the AI answers legit questions but that
-  // person does not want to get a call back… a separate rotation with the same
-  // users… should not count for their normal rotation."
-  it('a caller who asked not to be called back is a soft lead, handed out on the soft list only', async () => {
+  it.each([
+    ['asked not to be called back', { noCallback: true, callbackWanted: false }, false],
+    ['got their answers and is owed no call', { noCallback: false, callbackWanted: false }, false],
+    ['wants to book and was promised a call', { noCallback: false, callbackWanted: true }, true],
+    ['was not read by the model', {}, null],
+  ])('a call the AI took from a caller who %s is a soft lead on the soft list', async (_what, read, wanted) => {
     vi.mocked(calls.upsertCallEnded).mockResolvedValue(aiRow());
-    vi.mocked(extractCall).mockResolvedValue({ ...extraction, noCallback: true } as never);
-    vi.mocked(leads.createLead).mockResolvedValue({ ...lead, soft: true } as Lead);
+    vi.mocked(extractCall).mockResolvedValue({ ...extraction, ...read } as never);
+    softLead();
     vi.mocked(handOutSoftLeadSafely).mockResolvedValue(mark);
     await processCallEnd(missed, {});
     expect(vi.mocked(leads.createLead).mock.calls[0][0].soft).toBe(true);
     expect(handOutSoftLeadSafely).toHaveBeenCalledWith('lead-1');
     expect(handOutLeadSafely).not.toHaveBeenCalled();
     const sent = vi.mocked(sendAdminNotification).mock.calls[0][1]!;
-    expect([sent.owner, sent.call!.soft]).toEqual([mark, true]);
+    // The email is addressed to them and says whether a call is owed.
+    expect([sent.owner, sent.call!.soft, sent.call!.callbackWanted]).toEqual([mark, true, wanted]);
   });
 
-  it('a caller who did not say that is an ordinary lead on the ordinary list', async () => {
+  it('a caller who said not to call back is not owed one, even if the model also said a call was wanted', async () => {
     vi.mocked(calls.upsertCallEnded).mockResolvedValue(aiRow());
-    vi.mocked(extractCall).mockResolvedValue({ ...extraction, noCallback: false } as never);
+    vi.mocked(extractCall).mockResolvedValue({ ...extraction, noCallback: true, callbackWanted: true } as never);
+    softLead();
     await processCallEnd(missed, {});
-    expect(vi.mocked(leads.createLead).mock.calls[0][0].soft).toBe(false);
-    expect(handOutSoftLeadSafely).not.toHaveBeenCalled();
-    expect(handOutLeadSafely).toHaveBeenCalledWith('lead-1');
-    expect(vi.mocked(sendAdminNotification).mock.calls[0][1]!.call!.soft).toBe(false);
+    expect(vi.mocked(sendAdminNotification).mock.calls[0][1]!.call!.callbackWanted).toBe(false);
   });
 
   it('leaves a repeat caller with the person who already has them', async () => {
@@ -353,6 +352,23 @@ describe('who a phone lead goes to', () => {
       expect(sent.owner).toEqual(jimLewis);
       expect(sent.call!.putThroughTo).toBeNull();
       expect(sent.call!.rangNoAnswer).toEqual(['Jim Lewis', 'Mark King']);
+    });
+
+    // A caller who asked for a person is never soft: Jim's 12/1 rule stands for them.
+    it.each(['missed', 'ended', 'ringing'])('is an ordinary lead when the ring was %s', async (state) => {
+      vi.mocked(calls.upsertCallEnded).mockResolvedValue(aiChild());
+      vi.mocked(calls.getCallByPlatformId).mockResolvedValue(rung({ state, step: 1 }));
+      vi.mocked(extractCall).mockResolvedValue({ ...extraction, noCallback: false, callbackWanted: false } as never);
+      await processCallEnd(missed, {});
+      expect(vi.mocked(leads.createLead).mock.calls[0][0].soft).toBe(false);
+      expect(handOutSoftLeadSafely).not.toHaveBeenCalled();
+    });
+
+    it('a ring that started on its own does not make the caller one who asked', async () => {
+      vi.mocked(calls.upsertCallEnded).mockResolvedValue(aiChild());
+      vi.mocked(calls.getCallByPlatformId).mockResolvedValue(rung({ state: 'ended', unasked: true }));
+      await processCallEnd(missed, {});
+      expect(vi.mocked(leads.createLead).mock.calls[0][0].soft).toBe(true);
     });
 
     it('a caller who left while it rang is handed out the usual way', async () => {

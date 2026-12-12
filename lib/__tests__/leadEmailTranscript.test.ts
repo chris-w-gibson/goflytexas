@@ -130,19 +130,40 @@ describe("the I've reached out button on the lead email", () => {
 // by full transcript."
 describe('a soft lead email', () => {
   it('says it is a soft lead in the subject and the body, and still carries the conversation', async () => {
-    await sendAdminNotification(lead, { owner: mark, call: { ...call, soft: true } });
+    await sendAdminNotification(lead, { owner: mark, call: { ...call, soft: true, callbackWanted: false } });
     const mail = send.mock.calls[0][0] as unknown as { subject: string; html: string };
     expect(mail.subject).toBe('Soft lead · Dana Whitfield · (817) 555-0142 · Discovery Flight · to Mark');
-    expect(mail.html).toContain('Soft lead &mdash; got their answers from the assistant, asked not to be called back');
-    expect(mail.html).toContain('did not use your turn for a regular lead');
+    expect(mail.html).toContain('Soft lead &mdash; got their answers from the assistant, no call back asked for');
+    expect(mail.html).toContain('they did not ask for a call. It is from the soft-lead list and did not use your turn for a regular lead');
     expect(mail.html).toContain('Full conversation');
   });
 
-  it('an ordinary missed call says nothing about soft leads', async () => {
+  // 2026-12-11: every call the assistant handles is a soft lead, so the email has to say
+  // when the caller is waiting on a call.
+  it('says so when the caller wants a call back', async () => {
+    await sendAdminNotification(lead, { owner: mark, call: { ...call, soft: true, callbackWanted: true } });
+    const mail = send.mock.calls[0][0] as unknown as { subject: string; html: string };
+    expect(mail.subject).toBe('Soft lead, wants a call back · Dana Whitfield · (817) 555-0142 · Discovery Flight · to Mark');
+    expect(mail.html).toContain('Soft lead &mdash; the assistant took the call, they want a call back');
+    expect(mail.html).toContain('they would like a call back. It is from the soft-lead list');
+    expect(mail.html).not.toContain('did not ask for a call');
+  });
+
+  it('claims neither when the call was not read', async () => {
+    await sendAdminNotification(lead, { owner: mark, call: { ...call, soft: true, callbackWanted: null } });
+    const mail = send.mock.calls[0][0] as unknown as { subject: string; html: string };
+    expect(mail.subject.startsWith('Soft lead · ')).toBe(true);
+    expect(mail.html).toContain('Soft lead &mdash; the assistant took the call');
+    expect(mail.html).not.toMatch(/did not ask for a call|would like a call back/);
+  });
+
+  it('a phone lead that is not soft says nothing about soft leads, and nothing about a missed call', async () => {
     await sendAdminNotification(lead, { owner: mark, call });
     const mail = send.mock.calls[0][0] as unknown as { subject: string; html: string };
-    expect(mail.subject.startsWith('Missed call · ')).toBe(true);
+    expect(mail.subject.startsWith('Call back · ')).toBe(true);
     expect(mail.html).not.toContain('Soft lead');
+    expect(mail.html).toContain('Phone lead &mdash; the assistant answered, wants a call back');
+    expect(`${mail.subject} ${mail.html}`).not.toMatch(/missed call/i);
   });
 });
 

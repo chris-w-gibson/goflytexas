@@ -39,7 +39,7 @@ const SOURCE_WORDS: Record<string, string> = { web: 'Website', phone: 'Phone', m
 
 function FlowStrip({ next }: { next: RotationPerson | null }) {
   const steps = [
-    { label: 'A lead comes in', sub: 'website form, missed call or voicemail' },
+    { label: 'A lead comes in', sub: 'website form or phone call' },
     { label: 'AI assistant', sub: 'answers the phone first' },
     next
       ? { label: next.name, sub: 'next in the rotation' }

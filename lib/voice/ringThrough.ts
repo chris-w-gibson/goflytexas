@@ -208,6 +208,15 @@ export function ringOutcome(s: RingThroughState | null | undefined): RingOutcome
   return null;
 }
 
+/**
+ * Did the caller ask for a person on this call? Any ring that did not start on its own
+ * counts, however it ended (also when the caller left while a cell was ringing): a caller
+ * who asked for a person is never a soft lead.
+ */
+export function askedForPerson(s: RingThroughState | null | undefined): boolean {
+  return !!s && s.unasked !== true;
+}
+
 /** One line for the Calls page. */
 export function ringThroughWords(s: RingThroughState | null | undefined): string | null {
   if (!s) return null;
@@ -368,7 +377,7 @@ export function ringThroughNote(view: RingNoteView, when: RingThroughWhen = 'ask
     return "[Reaching a person is possible on this call, and the team wants a person on the line for every real caller. As soon as you know the caller's name, use the reach_team tool, once, without waiting to be asked, tell them in one short sentence that you are also trying to get one of the team on the line, and keep answering their questions as usual. If you do not have their name yet, ask for it first. Do not use reach_team for a recorded message, a sales or marketing call, or a wrong number. If the caller asks for a person before you have used it, do not offer a callback: get their name and use it. Never promise that someone will pick up.]";
   }
   if (view.kind === 'available') {
-    return '[Reaching a person is possible on this call. If the caller asks to speak to a person, a human, or someone on the team: do not offer a callback. If you do not have their name yet, ask for it first. Once you have it, use the reach_team tool, once, and tell them in one short sentence that you are trying to reach someone and can keep helping while you do. Never promise that someone will pick up, and do not bring this up unless they ask for a person.]';
+    return '[Reaching a person is possible on this call. If the caller asks to speak to a person, a human, or someone on the team: do not offer a callback. If you do not have their name yet, ask for it first. Once you have it, use the reach_team tool, once, and tell them in one short sentence that you are trying to reach someone and can keep helping while you do. Never promise that someone will pick up, and do not bring this up unless they ask for a person. A caller who wants to book, schedule or pay, or who agrees to a callback, has not asked for a person: offer the callback and do not use reach_team for that.]';
   }
   if (view.kind === 'unavailable') {
     return when === 'every_call'
@@ -391,7 +400,7 @@ export function ringThroughNote(view: RingNoteView, when: RingThroughWhen = 'ask
   // say it once and carry on, where a caller who asked is taken straight to a message.
   return when === 'every_call'
     ? '[Nobody on the team picked up just now. Do not use reach_team again. Tell the caller once, in one short sentence, that nobody on the team is free right now and that someone will call them back, then keep helping them and make sure you have their details for a priority callback.]'
-    : '[Nobody on the team picked up just now. Do not use reach_team again. Tell the caller once, in one short sentence, that you could not reach anyone, then take their message for a priority callback.]';
+    : '[Nobody on the team picked up just now. Do not use reach_team again: it is finished for this call and using it does nothing. Tell the caller once, in one short sentence, that you could not reach anyone, then take their message for a priority callback. Saying so is all a callback takes.]';
 }
 
 /** A name fit to be read out to a team member: letters and the marks names carry, nothing else. */

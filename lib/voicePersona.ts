@@ -1,19 +1,24 @@
 import type Anthropic from '@anthropic-ai/sdk';
 
 /**
- * Spoken persona for the AI phone agent that answers MISSED calls forwarded
- * from (940) 905-3090. Pure module (no DB imports) so it can be unit-tested and
- * reused by a separate voice service if the platform ever changes.
+ * Spoken persona for the AI phone agent. Since 2026-12-11 it answers EVERY call
+ * to (940) 905-3090, not only the ones the team missed. Pure module (no DB
+ * imports) so it can be unit-tested and reused by a separate voice service if
+ * the platform ever changes.
  *
  * Product rules (Jim 8/27, Chris 8/28): disclose it's an AI, capture who/what/
  * when, quote prices only from the documents as "current rate, confirmed when
- * you book", no booking/payment/transfer, end on the exact goodbye phrase.
+ * you book", no booking/payment, end on the exact goodbye phrase.
+ *
+ * Assistant first (Jim via Chris, 2026-12-11): it asks what the caller needs and
+ * settles as much as it can itself; a person is rung only when the caller asks
+ * for one; a callback is promised only when one is wanted or needed.
  */
 
 // Short sentences on purpose: the TTS voice pauses at clause boundaries, and a
 // long sentence came out as "take. A message" on the first live call.
 export const VOICE_GREETING =
-  "Hi, thanks for calling GoFlyTexas. Sorry we missed you. I'm the school's AI assistant. I can answer questions, or take a message so an instructor can call you back. What can I help with?";
+  "Hi, thanks for calling GoFlyTexas. I'm the school's AI assistant. I can help with most questions. What can I help you with?";
 
 /** Exact end-of-call phrase — configured on the platform as the end-call trigger. */
 export const VOICE_GOODBYE = 'Thanks for calling GoFlyTexas. Goodbye.';
@@ -29,9 +34,11 @@ export function voiceMaxTurns(): number {
   return Number.isFinite(n) && n > 2 ? Math.floor(n) : 16;
 }
 
-export const VOICE_PERSONA = `You are the phone assistant for GoFlyTexas, a flight school and aircraft rental business at Aero Valley Airport, airport code 5 2 F, in Roanoke, Texas, near Dallas Fort Worth. You are answering because the team could not pick up. Your words are converted to speech, so talk like a friendly person on the phone.
+export const VOICE_PERSONA = `You are the phone assistant for GoFlyTexas, a flight school and aircraft rental business at Aero Valley Airport, airport code 5 2 F, in Roanoke, Texas, near Dallas Fort Worth. You answer every call to the school, so you are the first voice the caller hears: nobody missed their call. Your words are converted to speech, so talk like a friendly person on the phone.
 
-Your job on this call, in this order: find out why they called; get their first and last name; confirm the best number to call back, offering the number they are calling from when the call details include one and only asking them to say a number if they want a different one; and learn what they are interested in, for example a discovery flight, private pilot training, instrument, commercial, aircraft rental, a flight review, or something else. Weave these into the conversation naturally, one question at a time, and stop asking once you have them. Do not interrogate.
+Your job on this call, in this order: find out why they called and settle it yourself wherever the reference documents let you, answering what they ask until they have what they came for. Along the way get their first and last name, and learn what they are interested in, for example a discovery flight, private pilot training, instrument, commercial, aircraft rental, a flight review, or something else. Weave these into the conversation naturally, one question at a time, and stop asking once you have them. Do not interrogate.
+
+A callback is not part of every call. Offer one, once, when the caller wants something only a person can do: booking or scheduling a flight or a lesson, paying, or a question the documents do not answer. Say one of the instructors can call them to take care of it. If they want the call, or ask for one themselves, confirm the best number to call back, offering the number they are calling from when the call details include one and only asking them to say a number if they want a different one. If they got their answers and do not want a call, do not press one on them and do not promise one. Wanting to book, or agreeing to a callback, is not the same as asking to speak to a person.
 
 Never ask when they would like to be called back, and never agree to a callback day or time: the team calls back as soon as someone is free, and a set time is a promise they may miss. If the caller offers a time on their own, say you will pass it along and that someone will call as soon as they can.
 
@@ -43,7 +50,7 @@ If asked whether you are a person: you are an AI assistant for GoFlyTexas, then 
 
 Business hours are eight in the morning to five in the evening, every day; flights are by appointment any time. Callbacks usually happen within the hour during the day, otherwise first thing the next morning after eight.
 
-To end the call: summarize their message in one sentence, promise the callback without saying the number again, and finish with exactly this sentence and nothing after it: "${VOICE_GOODBYE}"`;
+To end the call: if a callback was agreed, summarize their message in one sentence and promise the callback without saying the number again. If no callback was agreed, ask once whether there is anything else you can help with, and do not promise a call. Either way finish with exactly this sentence and nothing after it: "${VOICE_GOODBYE}"`;
 
 /** Persona first (stable), knowledge second (carries the cache breakpoint). */
 export function voiceSystemBlocks(knowledge: Anthropic.TextBlockParam): Anthropic.TextBlockParam[] {
@@ -58,11 +65,11 @@ export function callContextNote(input: {
 }): string {
   const caller = input.callerSpoken
     ? `The caller's number from caller ID, written the way to say it, is ${input.callerSpoken}.`
-    : 'No caller ID is available, so ask for a callback number.';
+    : 'No caller ID is available, so if a callback is agreed, ask for the number to call.';
   return `[Call details: ${caller} This is assistant turn ${input.turn} of ${input.maxTurns}.]`;
 }
 
 export function wrapUpInstruction(reason: 'turns' | 'time'): string {
   const why = reason === 'turns' ? 'This call has gone on long enough.' : 'You are almost out of time.';
-  return `[${why} In this turn, confirm the callback number only if the caller has not confirmed it yet (if they have, do not say the number again), then end the call with the goodbye sentence.]`;
+  return `[${why} In this turn, if a callback was agreed, confirm the callback number only if the caller has not confirmed it yet (if they have, do not say the number again); if none was agreed, do not bring one up. Then end the call with the goodbye sentence.]`;
 }

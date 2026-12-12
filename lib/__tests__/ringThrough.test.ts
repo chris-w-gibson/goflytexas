@@ -13,6 +13,7 @@ import {
   ringMaxPeople,
   ringThroughWhen,
   afterAccept,
+  askedForPerson,
   afterMiss,
   callerGoneTwiml,
   chooseRingPlan,
@@ -445,5 +446,23 @@ describe('ringing on every real call', () => {
     const words = ringThroughPageWords({ mode: 'always', open: true, plan: [mark], noCell: [], seconds: 12, when: 'every_call' });
     expect(words[0]).toContain('Every real caller, once the assistant has their name: the assistant rings Mark King');
     expect(ringThroughPageWords({ mode: 'always', open: true, plan: [mark], noCell: [], seconds: 12 })[0]).toContain('A caller who asks for a person: the assistant rings Mark King');
+  });
+});
+
+describe('whether the caller asked for a person', () => {
+  const plan = [{ userId: 'u-mark', name: 'Mark King', number: '+18175550101' }];
+  const start = firstRing({ plan, callerName: null, controlUrl: null, now: new Date('2026-12-11T18:00:00Z') });
+
+  it('is yes for any ring the caller asked for, however it ended', () => {
+    expect(askedForPerson(start)).toBe(true);
+    expect(askedForPerson(afterMiss(start))).toBe(true);
+    expect(askedForPerson({ ...start, state: 'ended' })).toBe(true);
+    expect(askedForPerson(afterAccept(start))).toBe(true);
+  });
+
+  it('is no when nobody was rung, or the ring started on its own', () => {
+    expect(askedForPerson(null)).toBe(false);
+    expect(askedForPerson(undefined)).toBe(false);
+    expect(askedForPerson({ ...start, unasked: true })).toBe(false);
   });
 });

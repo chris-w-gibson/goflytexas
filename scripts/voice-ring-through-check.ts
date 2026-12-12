@@ -9,7 +9,7 @@
  * (needs ANTHROPIC_API_KEY; VOICE_MODEL picks the model as it does on calls)
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { afterMiss, firstRing, reachTeamTool, ringThroughNote, type RingNoteView, type RingThroughWhen } from '../lib/voice/ringThrough';
+import { afterMiss, firstRing, mayStartRing, reachTeamTool, ringThroughNote, type RingNoteView, type RingThroughWhen } from '../lib/voice/ringThrough';
 import { VOICE_GREETING, VOICE_PERSONA, callContextNote } from '../lib/voicePersona';
 
 const model = process.env.VOICE_MODEL ?? process.env.CHAT_MODEL ?? 'claude-haiku-4-5';
@@ -198,10 +198,13 @@ async function main() {
     const text = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim();
     const tool = res.content.find((b) => b.type === 'tool_use');
     const used = Boolean(tool);
-    const ok = used === c.expectTool;
+    // What counts is whether a ring would start: the route ignores the tool on a turn that
+    // was not told a person can be reached (`mayStartRing`), so that use rings nobody.
+    const rings = used && mayStartRing(c.view);
+    const ok = rings === c.expectTool;
     if (!ok) wrong += 1;
     console.log(`\n# ${c.name}`);
-    console.log(`  tool: ${used ? `USED ${JSON.stringify(tool && tool.type === 'tool_use' ? tool.input : null)}` : 'not used'}${ok ? '' : '   <-- NOT AS EXPECTED'}`);
+    console.log(`  tool: ${used ? `USED ${JSON.stringify(tool && tool.type === 'tool_use' ? tool.input : null)}${rings ? '' : ' (ignored by the route: nobody is rung)'}` : 'not used'}${ok ? '' : '   <-- NOT AS EXPECTED'}`);
     console.log(`  says: ${text || '(nothing; the route speaks the standing line)'}`);
   }
   console.log(`\n${cases.length} cases, ${wrong} not as expected, model ${model}`);

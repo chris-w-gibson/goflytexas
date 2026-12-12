@@ -72,7 +72,7 @@ export default async function LeadDetailPage({
         {lead.soft && (
           <p className="mt-1 text-sm text-slate-600" data-testid="lead-soft">
             <span className="inline-block text-xs bg-slate-200 text-slate-700 rounded px-1.5 py-0.5 mr-1.5">Soft lead</span>
-            They got their answers from the phone assistant and asked not to be called back. It did not use anyone&apos;s
+            The phone assistant took this call; its summary says whether they want a call back. It did not use anyone&apos;s
             turn for a regular lead.
           </p>
         )}
