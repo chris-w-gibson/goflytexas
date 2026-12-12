@@ -22,14 +22,21 @@ import {
 import { giveLeadToSafely, handOutLeadSafely, handOutSoftLeadSafely, ownerOf } from '@/lib/rotationStore';
 import { callbackTalkNote } from './callback';
 import { callbackAuthor } from './callbackFlow';
-import { extractCall, fallbackExtraction, isRecentDuplicate, type ExtractionMode } from './extract';
+import {
+  callbackWantedOf,
+  extractCall,
+  fallbackExtraction,
+  isRecentDuplicate,
+  isSoftCall,
+  type ExtractionMode,
+} from './extract';
 import {
   normalizeFromCallRow,
   normalizeRetellCallEnded,
   normalizeVapiEndOfCall,
 } from './normalize';
 import { leadPhoneKey } from './phone';
-import { ringOutcome, type RingOutcome } from './ringThrough';
+import { askedForPerson, ringOutcome, type RingThroughState } from './ringThrough';
 import { testCallerFor } from './testCallerStore';
 import { classifyCall, classifyHumanCall } from './transcript';
 import { transcribeRecording, twilioTranscribeOpts } from './transcribe';
@@ -79,15 +86,14 @@ function whenCT(d: Date | null): string {
 const AI_AUTHOR = 'AI phone agent';
 
 /**
- * How a ring-through on this call ended, read from the caller's Twilio row
- * (the assistant's own row points at it). Null = the caller never asked for a
- * person, or left before anyone could take it.
+ * The ring-through on this call, read from the caller's Twilio row (the
+ * assistant's own row points at it). Null = nobody was rung on this call.
  */
-async function ringOutcomeFor(call: Call): Promise<RingOutcome | null> {
+async function ringStateFor(call: Call): Promise<RingThroughState | null> {
   try {
-    if (call.platform === 'twilio') return ringOutcome(call.ringThrough);
+    if (call.platform === 'twilio') return call.ringThrough ?? null;
     const parentSid = call.parentCallId ?? (await getCallById(call.id))?.parentCallId;
-    return parentSid ? ringOutcome((await getCallByPlatformId(parentSid))?.ringThrough) : null;
+    return parentSid ? ((await getCallByPlatformId(parentSid))?.ringThrough ?? null) : null;
   } catch (err) {
     console.error('voice pipeline: ring-through lookup failed', err);
     return null;
@@ -267,6 +273,11 @@ export async function processStoredCall(
     .filter(Boolean)
     .join('\n\n');
 
+  // How a ring-through on this call ended. Null outcome = the caller never asked for a
+  // person, or left before anyone could take it.
+  const ringState = await ringStateFor(call);
+  const ring = ringOutcome(ringState);
+
   // "Recent" is judged against the call itself, not the wall clock, so a
   // reprocessed or late-arriving call dedupes the same way it would have live.
   const callTime = n.endedAt ?? n.startedAt ?? new Date();
@@ -296,8 +307,9 @@ export async function processStoredCall(
       message,
       source: 'phone',
       attribution: { utm_source: 'phone', utm_campaign: human ? 'answered-call' : 'missed-call' },
-      // The caller got their answers and asked not to be called back (Jim 2026-12-01).
-      soft: !human && extracted.noCallback === true,
+      // Every call the assistant handled is a soft lead, unless the caller asked for a
+      // person (Jim 2026-12-01, widened 12-11).
+      soft: isSoftCall({ human, askedForPerson: askedForPerson(ringState) }),
       // A lead filed from a live-answered call existed from the moment the
       // phone rang; otherwise its first response would predate its creation.
       ...(human && n.startedAt ? { createdAt: n.startedAt } : {}),
@@ -328,7 +340,6 @@ export async function processStoredCall(
   // turn, whoever was up stays up and the taker is passed over later
   // (`giveLeadTo`). When nobody took it, the lead goes to the person whose
   // turn it was, as any other lead would.
-  const ring = await ringOutcomeFor(call);
   let owner: Awaited<ReturnType<typeof ownerOf>> = null;
   if (ring?.kind === 'taken') {
     owner = lead.ownerId
@@ -361,6 +372,7 @@ export async function processStoredCall(
         booking: extracted.booking ?? null,
         transcript: n.transcript,
         soft: lead.soft === true && !human && ring?.kind !== 'taken',
+        callbackWanted: callbackWantedOf(extracted),
         putThroughTo: !human && ring?.kind === 'taken' ? ring.name : null,
         rangNoAnswer:
           ring?.kind === 'missed'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { callContextNote, VOICE_PERSONA, wrapUpInstruction } from '../voicePersona';
+import { callContextNote, VOICE_GREETING, VOICE_PERSONA, wrapUpInstruction } from '../voicePersona';
 import { formatSpoken } from '../voice/phone';
 
 // Jim 2026-11-22: a set callback time is a window the team will miss.
@@ -10,11 +10,35 @@ describe('VOICE_PERSONA', () => {
   });
 });
 
+// 2026-12-11: the school's own number now reaches the assistant, so it answers every call.
+// Jim (through Chris): it asks what they need and settles most of it; a person is rung only
+// when the caller asks; a callback is not promised on every call.
+describe('the assistant answers first', () => {
+  it('does not open by saying the team missed the call', () => {
+    expect(VOICE_GREETING).not.toMatch(/missed/i);
+    expect(VOICE_GREETING).toContain("I'm the school's AI assistant");
+    expect(VOICE_PERSONA).not.toContain('the team could not pick up');
+    expect(VOICE_PERSONA).toContain('You answer every call to the school');
+  });
+
+  it('settles what it can itself and promises a callback only when one is wanted or needed', () => {
+    expect(VOICE_PERSONA).toContain('settle it yourself wherever the reference documents let you');
+    expect(VOICE_PERSONA).toContain('A callback is not part of every call.');
+    expect(VOICE_PERSONA).toContain('do not press one on them and do not promise one');
+    expect(VOICE_PERSONA).toContain('If no callback was agreed, ask once whether there is anything else you can help with, and do not promise a call.');
+  });
+
+  it('still rings a person only on the call details, when the caller asks', () => {
+    expect(VOICE_PERSONA).toContain('If they ask for a person: when the call details say reaching a person is possible, follow those details');
+  });
+});
+
 describe('wrapUpInstruction', () => {
   it.each(['turns', 'time'] as const)('confirms only the callback number when out of %s', (reason) => {
     expect(wrapUpInstruction(reason)).toContain('confirm the callback number only if the caller has not confirmed it yet');
     expect(wrapUpInstruction(reason)).toContain('do not say the number again');
     expect(wrapUpInstruction(reason)).not.toMatch(/best time/i);
+    expect(wrapUpInstruction(reason)).toContain('if none was agreed, do not bring one up');
   });
 });
 

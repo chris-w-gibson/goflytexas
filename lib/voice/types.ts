@@ -40,6 +40,13 @@ export type CallExtraction = {
   booking?: string | null;
   /** The caller said they do not want to be called back: a soft lead (Jim 2026-12-01). */
   noCallback?: boolean;
+  /**
+   * The team owes this caller a call: they asked for one or for a person, wanted to book, or
+   * the assistant promised one. False = the assistant settled it. It words the soft-lead
+   * email; it does not decide the list (2026-12-11). Missing on calls read before that date
+   * and when the model was not asked.
+   */
+  callbackWanted?: boolean;
 };
 
 /** Who ended up talking to the caller. */

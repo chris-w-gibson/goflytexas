@@ -114,8 +114,8 @@ export async function handOutLead(leadId: string, now: Date = new Date()): Promi
 }
 
 /**
- * Give a soft lead (the caller got their answers and asked not to be called
- * back, Jim 2026-12-01) to the next person on the soft-lead rotation: the same
+ * Give a soft lead (a call the phone assistant handled: Jim 2026-12-01,
+ * widened 12-11) to the next person on the soft-lead rotation: the same
  * people in the same order, with its own place in the list, so a soft lead
  * never uses anyone's turn for a real one. Turns owed do not apply here.
  */

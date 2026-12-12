@@ -16,6 +16,7 @@ export const callExtractionSchema = z.object({
   spam: z.boolean(),
   spamReason: z.string().max(200).nullable(),
   noCallback: z.boolean(),
+  callbackWanted: z.boolean(),
 });
 
 /** Human-answered calls also capture what was promised / agreed. */
@@ -29,7 +30,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const INTEREST_RULE =
   '- interest: discovery (intro/discovery flight), private (private pilot training), instrument, commercial, rental (aircraft rental / flying club), tour (sightseeing / aerial tour), ferry, insurance (insurance checkout), biennial (flight review / BFR), other. null if unclear.';
 
-export const EXTRACTION_SYSTEM = `You read the transcript of a phone call between a caller and the AI assistant of GoFlyTexas, a flight school and aircraft rental business at Aero Valley Airport in Roanoke, Texas. Produce a structured record for the owner who will call the person back.
+export const EXTRACTION_SYSTEM = `You read the transcript of a phone call between a caller and the AI assistant of GoFlyTexas, a flight school and aircraft rental business at Aero Valley Airport in Roanoke, Texas. The assistant answers every call and settles what it can itself. Produce a structured record for the team.
 
 Rules:
 - summary: two or three sentences, third person, plain and specific. What they want, anything they asked about (prices, schedules, aircraft), and any commitment the assistant made. Never include the assistant's own filler.
@@ -39,6 +40,7 @@ ${INTEREST_RULE}
 - preferredTime: a day or time the caller offered on their own for flying, visiting or being called, in their words, e.g. "Tuesday after 3pm"; null if none. The assistant never asks for one and never promises one.
 - spam: true for robocalls, recorded messages, sales pitches to the business, wrong numbers, pranks or abuse, or calls where the caller never expressed any interest in flying or the school. Give spamReason in a few words; otherwise null.
 - noCallback: true ONLY when the caller said in their own words that they do not want a call back or any follow-up (for example "no need to call me", "I just wanted to know the price", "I'll call you if I'm interested"). False when they asked for a call, agreed to one, left it open, or it never came up. When in doubt, false.
+- callbackWanted: does the team owe this caller a call? True when the caller asked for a call back or for a person, left a message for someone, wanted to book, schedule or pay for something, agreed when the assistant offered a call, asked something the assistant could not answer, or when the assistant promised that someone would call. False ONLY when the caller just asked questions, got their answers, and the call ended with no call asked for, agreed to or promised. When in doubt, true.
 - Do not invent anything that is not in the transcript.`;
 
 export function humanExtractionSystem(staffName: string): string {
@@ -53,6 +55,7 @@ Rules:
 ${INTEREST_RULE} Current students and renters are not "other": pick what the call was about.
 - preferredTime: when the caller wants to fly, visit, or be called, in their words; null if none.
 - noCallback: always false on a call a person answered.
+- callbackWanted: true only if a call back was agreed on the call; otherwise false.
 - spam: true only for robocalls, vendors or recruiters pitching the business, wrong numbers, pranks or abuse. A short, awkward or unfinished call with a real prospect is NOT spam. Give spamReason in a few words; otherwise null.
 - Do not invent anything that is not in the transcript.`;
 }
@@ -79,6 +82,7 @@ function clean(input: CallExtraction, callerId: string | null): CallExtraction {
     ...(input.followUps !== undefined ? { followUps } : {}),
     ...(input.booking !== undefined ? { booking: input.booking?.trim() || null } : {}),
     ...(input.noCallback !== undefined ? { noCallback: input.noCallback === true } : {}),
+    ...(input.callbackWanted !== undefined ? { callbackWanted: input.callbackWanted === true } : {}),
   };
 }
 
@@ -107,6 +111,29 @@ export function fallbackExtraction(
     },
     callerId,
   );
+}
+
+/**
+ * Is a call the assistant took a soft lead? Since 2026-12-11, when the assistant began
+ * answering every call, every call it handled is one (Jim, through Chris: "once it's done,
+ * it just saves it as a soft lead that the AI got"; Chris confirmed this covers a caller
+ * who wants to book). Never soft: a call a person answered, and a caller who asked for a
+ * person, who keeps Jim's 12/1 rule (the lead goes to whoever took the call, or to the
+ * person whose turn it was). Whether the caller wants a call back does not change the
+ * list; it changes what the email says (`callbackWantedOf`).
+ */
+export function isSoftCall(i: { human: boolean; askedForPerson: boolean }): boolean {
+  return !i.human && !i.askedForPerson;
+}
+
+/**
+ * Does the team owe this caller a call? True / false as the model read it, with the
+ * caller's own "do not call me" winning; null when the model did not read the call, so the
+ * email claims neither.
+ */
+export function callbackWantedOf(extracted: CallExtraction): boolean | null {
+  if (extracted.noCallback === true) return false;
+  return typeof extracted.callbackWanted === 'boolean' ? extracted.callbackWanted : null;
 }
 
 /** One lead per phone number per window; repeat calls become notes instead. */

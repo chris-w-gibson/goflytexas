@@ -585,3 +585,47 @@ Until now the assistant rang a person only when the caller asked for one (Jim 11
 - Checked with `scripts/voice-ring-through-check.ts` (17 made-up calls against the voice
   model itself, nothing rung): four runs in a row as expected after the guard went in.
   **Like the rest of ring-through it has never taken a live call.**
+
+## The assistant answers first (2026-12-11, the day the school's number moved onto this line)
+
+The school's published number (940) 905-3090 forwards to the assistant since the evening of
+12/11 (set at Grasshopper: the number transfers to extension 0, whose forwarding number is our
+Twilio line, with the caller's own number passed through; our loop guard refuses a call that
+shows the school's number as its caller). Jim's takeaway, through Chris, the same night: the
+assistant asks what the caller needs and settles most of it; a person is rung only when the
+caller asks for one; when the call is done it is saved as a soft lead the assistant got.
+
+- **Production runs `VOICE_RING_THROUGH_WHEN=asked` again** (it was `every_call` for four hours
+  on 12/11). The one forwarded test call in `every_call` showed why: the caller said he did not
+  want an instructor and the cells kept ringing. `every_call` stays in the code as a setting.
+- **The persona no longer says the team missed the call.** `VOICE_GREETING` and the opening of
+  `VOICE_PERSONA` are for a first answer. A callback is no longer part of every call: it is
+  offered once when the caller wants something only a person can do (booking, paying, a question
+  the documents do not answer) and promised only when agreed; a caller who got their answers is
+  asked if there is anything else and let go. **The greeting the caller hears is stored on the
+  phone platform (the assistant's first message), not read from this file: change both.**
+- **A booking is not a request for a person.** The model was seen to ring a person for "I'd like
+  to book" (3 of 9 made-up calls). The rule sits in the per-turn note (`ringThroughNote`,
+  `available`), where it holds; the same sentence in the persona did not.
+- **Every call the assistant handles is a soft lead (`isSoftCall` in `lib/voice/extract.ts`).**
+  Chris confirmed Jim's words cover a caller who wants to book. Soft = the assistant took the
+  call and the caller did not ask for a person (`askedForPerson`: any ring that did not start on
+  its own, however it ended). A caller who asked for a person keeps Jim's 12/1 rule (the lead is
+  the taker's, or goes to the person whose turn it was), and a call a person answered is never
+  soft. Soft leads keep their own rotation, so the regular rotation now moves only on website
+  leads and on callers who asked for a person. A caller who asks for a person inside the quiet
+  hours is rung by nobody, so that call is soft too; its email says a call is wanted.
+- **The soft-lead email says whether a call is owed.** The model that reads a finished call
+  answers `callbackWanted` (asked for a call or a person, wanted to book, the assistant promised
+  one; a doubt reads as owed). `callbackWantedOf` gives true / false / null (the caller's own "do
+  not call me" wins; null = the call was not read), and `softWords` in `lib/email.ts` words the
+  subject and body: "Soft lead, wants a call back", "Soft lead … no call back asked for", or
+  plain "Soft lead". It never changes which list the lead is on.
+- **Lead email wording:** a phone lead that is not soft has the subject "Call back" (it was
+  "Missed call"); nothing says the call was missed any more.
+- Checks: `scripts/voice-assistant-first-check.ts` (what the assistant says, and whether eight
+  finished calls are read as owed a call) and `scripts/voice-ring-through-check.ts`, which now counts a ring
+  only when one would really start (`mayStartRing`). Four runs in a row of both as expected on
+  12/11. No migration: `callbackWanted` lives in `calls.extracted` (json).
+- Not done: stopping a ring once the caller changes their mind; proof on a live call that a
+  person who presses 1 is joined to the caller (nobody has picked up a test yet).
