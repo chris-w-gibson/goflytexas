@@ -661,3 +661,44 @@ stays with whoever holds the lead), nothing moved, and the next lead went to Tre
   **before** the deploy: every read of `rotation_state` names the new column.
 - Not done: telling the first owner by email that the lead moved off them (the note and the On
   call page are the record).
+
+## After the first week on the live line (2026-12-16)
+
+Ten calls, 12/12 to 12/15, read back from `calls` (transcripts and ring state). Three were put
+through to a person. What went wrong, and what changed:
+
+- **"Front desk" and "Representative" were not heard as asking for a person**, and the assistant
+  kept asking for a name (first, then last) until the caller gave up. `AVAILABLE_NOTE` in
+  `lib/voice/ringThrough.ts` now lists those words, takes a first name, asks for the name once,
+  and rings with no name when the next reply is not one (the person then hears the caller's
+  number).
+- **Cells were rung for callers who had not asked for a person**: one who wanted to buy a gift
+  certificate, two who asked only for a call back. A caller who wants to book, schedule, buy or
+  pay now gets the choice, once: an instructor calls back, or the assistant tries to get someone
+  on the line now; it rings only on "now". A caller who asks for a call back is rung for by
+  nobody, even if they asked for a person earlier. (Chris's rule stands: ring only when the
+  caller asks. The choice is how a buyer gets to ask.)
+- **The assistant said it was reaching someone without using the tool** (seen on the live line
+  and in the check, most often when the caller gave no name): the caller waits and nobody's
+  phone rings. `claimsToBeReaching` reads what it said, and the route starts the ring itself on a
+  turn that may ring. Narrow on purpose (a statement, naming who, not a question, not an offer,
+  not a call back); `lib/__tests__/ringThrough.test.ts` holds the sentences it must and must not
+  match. The other direction already existed (`toolFallbackLine`).
+- **It quoted $195 an hour for the glass panel planes; the documents say $190.** The figure was
+  the persona's own example sentence. The persona now carries no example that reads like one of
+  our prices and says prices come from the documents only
+  (`lib/__tests__/voicePersona.test.ts`).
+- **Callers who waited quietly while cells rang were cut off** (three calls ended
+  `silence-timed-out`): the phone platform's silence limit was unset. It is 90 seconds since
+  12/16 (`silenceTimeoutSeconds` on the assistant; four people at 12 seconds each fit inside it).
+- `scripts/voice-assistant-first-check.ts` now carries the week's calls in the callers' own
+  words (23 cases) and counts a ring the way the route does. Four runs in a row of it and of
+  `scripts/voice-ring-through-check.ts` as expected on 12/16.
+- **Renter's insurance is in the assistant's documents** (`docs/bot-knowledge/rates-and-block-time.md`
+  and the matching `bot_documents` row on production, changed together): at least $80,000 of
+  hull coverage, the broker the school uses, and that one checkout covers every 172. The source
+  is what Abby White told a caller on 12/14 (Chris: take Abby as the source; Jim asked in Teams
+  to confirm). The file in the repo is not read at run time: the database row is, so a change to
+  one must be made to the other.
+- Open with Jim: Abby quoted the round-gauge rate as $170 an hour. `lib/rates.ts`, the website
+  and the block-time credit all say $180, last reviewed by Jim on 12/1, so it was left at $180.

@@ -8,6 +8,7 @@ import { completionJson, SSE_DONE, sseChunk } from '@/lib/voice/openaiSse';
 import { formatSpoken, toE164 } from '@/lib/voice/phone';
 import {
   REACH_TEAM_TOOL,
+  claimsToBeReaching,
   mayStartRing,
   reachTeamTool,
   toolFallbackLine,
@@ -286,6 +287,15 @@ export async function POST(req: NextRequest) {
     // cache_read_input_tokens > 0 on the 2nd turn proves the prefix cache works.
     console.log('voice llm usage', callId, turn, JSON.stringify(m.usage));
     if (tellingNobody) void ringStore.markTold(tellingNobody).catch(() => undefined);
+    // The assistant told the caller it is reaching someone and did not use the tool (seen
+    // when the caller would not give a name): start the ring, so what they heard is true.
+    if (ring && mayStartRing(ring.view) && !reachHandled) {
+      const said = m.content.map((b: Anthropic.ContentBlock) => (b.type === 'text' ? b.text : '')).join(' ');
+      if (claimsToBeReaching(said)) {
+        console.warn('voice llm: said it was reaching someone without the tool; starting the ring', callId, turn);
+        onReach({});
+      }
+    }
   });
 
   if (!streaming) {

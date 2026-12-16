@@ -295,7 +295,7 @@ export function ringThroughPageWords(i: {
 export const REACH_TEAM_TOOL = {
   name: 'reach_team',
   description:
-    'Start ringing a GoFlyTexas team member so the caller can be put through to a person. Use it only when the call details say reaching a person is possible, only when the caller has asked to speak to a person, and at most once per call. It returns nothing: say one short sentence telling the caller you are trying to reach someone, and keep helping.',
+    'Start ringing a GoFlyTexas team member so the caller can be put through to a person right now. Use it only when the call details say reaching a person is possible, only when the caller has asked to speak to a person now (never for a caller who asked for a call back), and at most once per call. It returns nothing: say one short sentence telling the caller you are trying to reach someone, and keep helping.',
   input_schema: {
     type: 'object' as const,
     properties: {
@@ -340,6 +340,27 @@ export function reachingLine(when: RingThroughWhen): string {
  */
 export const NOT_REACHING_LINE = 'Thanks. What can I help you with today?';
 
+/**
+ * Did the assistant just tell the caller it is reaching a person? On the live line and in the
+ * model check (12/16) it was seen to say "I'm trying to reach someone for you now" without
+ * using the tool, most often when the caller would not give a name: the caller waits and
+ * nobody's phone rings. The route starts the ring itself when this is true on a turn that
+ * may ring, so what the caller was told is what happens.
+ *
+ * Narrow on purpose: a statement that it is doing it ("I'm trying…", "I'll try…", "Let me
+ * get…"), naming who, in a sentence that is not a question, not an offer of a choice and
+ * not about a call back.
+ */
+export function claimsToBeReaching(text: string): boolean {
+  const DOING = /\b(i'm|i am|i'll|i will|let me)\b[^.!?]*?\b(try(ing)? to (reach|get|connect)|getting|get|reaching|reach|connecting|connect)\b/i;
+  const WHO = /\b(someone|somebody|a person|an instructor|one of (our|the) (instructors|team)|(a|the) team member|the team|the front desk)\b/i;
+  const NOT = /\bcall(s|ing)?\b[^.!?]*\bback\b|\bcallback\b|\bgive you a call\b|\bstill\b|\bcould(n't| not)\b|\bwas(n't| not)\b/i;
+  return text
+    .replace(/[\u2018\u2019]/g, "'")
+    .split(/(?<=[.!?])\s+/)
+    .some((sentence) => !sentence.trim().endsWith('?') && DOING.test(sentence) && WHO.test(sentence) && !NOT.test(sentence) && !/\bor\b/i.test(sentence));
+}
+
 /** May this turn's use of the tool start a ring? Only when the turn's note said it was possible. */
 export function mayStartRing(view: RingNoteView): boolean {
   return view.kind === 'available';
@@ -371,13 +392,31 @@ export type RingNoteView =
   | { kind: 'quiet'; between: string }
   | { kind: 'state'; state: RingThroughState };
 
+/**
+ * The asked-only note for a turn on which a person can be rung. Reworded 2026-12-16 after the
+ * first week on the live line:
+ * - "Front desk" and "Representative" were not heard as asking for a person, and the name was
+ *   asked for until the caller gave up; now a first name is enough and a caller who will not
+ *   give one is rung through anyway.
+ * - A caller who wanted to buy a gift certificate, and two who asked only for a call back,
+ *   had cells rung for them. A booking or a purchase now gets the choice (a call back, or
+ *   someone on the line now) and rings only on "now"; a request for a call back rings nobody.
+ */
+const AVAILABLE_NOTE = [
+  '[Reaching a person is possible on this call.',
+  'WHO HAS ASKED FOR A PERSON: a caller who asks to speak or talk to a person, a human, somebody, someone on the team, a representative, an operator, the front desk or an instructor, in any words, even one or two ("Front desk.", "Representative."), and about anything, booking included ("I want to speak to someone about scheduling"). Do not offer them a callback or a choice. What you do next depends on the name. You already have a name, first name is enough: use the reach_team tool now. You have no name and have not asked for it on this call: ask for it, and do not use the tool yet. You have no name and your previous message already asked for it: do not ask again; use the reach_team tool now, with the name if this reply gave one and with an empty name if it did not. Use the tool once per call. When you use it, tell them in one short sentence that you are trying to reach someone and can keep helping while you do; never say you are trying to reach someone on a turn where you did not use the tool. Never promise that someone will pick up.',
+  'WHO HAS NOT: a caller who wants to book, schedule, buy or pay for something, a gift certificate included, has not asked for a person. Tell them an instructor takes care of that and offer the choice, one time, in one sentence: an instructor can call them back, or you can try to get someone on the line right now. Use reach_team only if they choose now; if they choose the call back, confirm the number and do not use reach_team.',
+  'A caller who asks for a call back, or to leave a name or a message for someone to call, wants a call back and nothing else: confirm the number, and do not use reach_team on this turn, even if they asked for a person earlier in the call.',
+  'Do not bring up reaching a person in any other case.]',
+].join(' ');
+
 /** Volatile per-turn note for the assistant; rides on the last user message like the call details. */
 export function ringThroughNote(view: RingNoteView, when: RingThroughWhen = 'asked'): string {
   if (view.kind === 'available' && when === 'every_call') {
     return "[Reaching a person is possible on this call, and the team wants a person on the line for every real caller. As soon as you know the caller's name, use the reach_team tool, once, without waiting to be asked, tell them in one short sentence that you are also trying to get one of the team on the line, and keep answering their questions as usual. If you do not have their name yet, ask for it first. Do not use reach_team for a recorded message, a sales or marketing call, or a wrong number. If the caller asks for a person before you have used it, do not offer a callback: get their name and use it. Never promise that someone will pick up.]";
   }
   if (view.kind === 'available') {
-    return '[Reaching a person is possible on this call. If the caller asks to speak to a person, a human, or someone on the team: do not offer a callback. If you do not have their name yet, ask for it first. Once you have it, use the reach_team tool, once, and tell them in one short sentence that you are trying to reach someone and can keep helping while you do. Never promise that someone will pick up, and do not bring this up unless they ask for a person. A caller who wants to book, schedule or pay, or who agrees to a callback, has not asked for a person: offer the callback and do not use reach_team for that.]';
+    return AVAILABLE_NOTE;
   }
   if (view.kind === 'unavailable') {
     return when === 'every_call'

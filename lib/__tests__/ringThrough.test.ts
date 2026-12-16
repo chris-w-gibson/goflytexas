@@ -16,6 +16,7 @@ import {
   askedForPerson,
   afterMiss,
   callerGoneTwiml,
+  claimsToBeReaching,
   chooseRingPlan,
   firstRing,
   joinAsCallerTwiml,
@@ -200,8 +201,41 @@ describe('what the assistant is told each turn', () => {
   it('may ring only when it is possible, only when asked, and once', () => {
     const note = ringThroughNote({ kind: 'available' });
     expect(note).toContain('reach_team');
-    expect(note).toContain('asks to speak to a person');
+    expect(note).toContain('asks to speak or talk to a person');
+    expect(note).toContain('Use the tool once per call');
     expect(note).toContain('Never promise');
+  });
+
+  // The first week on the live line (12/12-12/15), in the callers' own words.
+  describe('after the first week of live calls', () => {
+    const note = ringThroughNote({ kind: 'available' });
+
+    it('hears "Front desk" and "Representative" as asking for a person', () => {
+      expect(note).toContain('a representative, an operator, the front desk or an instructor');
+      expect(note).toContain('"Front desk."');
+    });
+
+    it('asks for the name once, takes a first name, and rings anyway when no name comes', () => {
+      expect(note).toContain('first name is enough');
+      expect(note).toContain('your previous message already asked for it: do not ask again');
+      expect(note).toContain('with an empty name if it did not');
+    });
+
+    it('never says it is reaching someone on a turn where it did not', () => {
+      expect(note).toContain('never say you are trying to reach someone on a turn where you did not use the tool');
+    });
+
+    it('gives a caller who wants to book or buy the choice, and rings only on "now"', () => {
+      expect(note).toContain('book, schedule, buy or pay for something, a gift certificate included');
+      expect(note).toContain('an instructor can call them back, or you can try to get someone on the line right now');
+      expect(note).toContain('Use reach_team only if they choose now');
+    });
+
+    it('rings nobody for a caller who asks for a call back', () => {
+      expect(note).toContain('wants a call back and nothing else');
+      expect(note).toContain('even if they asked for a person earlier in the call');
+      expect(REACH_TEAM_TOOL.description).toContain('never for a caller who asked for a call back');
+    });
   });
 
   it('is told not to ring when it is not possible', () => {
@@ -369,9 +403,9 @@ describe('ringing on every real call', () => {
     expect(REACH_TEAM_TOOL_EVERY_CALL.description).toContain('recorded message, a sales or marketing call, or a wrong number');
   });
 
-  it('leaves the asked-only wording exactly as it was', () => {
+  it('leaves the asked-only mode the default', () => {
     expect(ringThroughNote({ kind: 'available' })).toBe(ringThroughNote({ kind: 'available' }, 'asked'));
-    expect(ringThroughNote({ kind: 'available' })).toContain('do not bring this up unless they ask for a person');
+    expect(ringThroughNote({ kind: 'available' })).toContain('Do not bring up reaching a person in any other case');
     expect(reachTeamTool('asked')).toBe(REACH_TEAM_TOOL);
     expect(reachingLine('asked')).toBe(REACHING_LINE);
   });
@@ -464,5 +498,37 @@ describe('whether the caller asked for a person', () => {
     expect(askedForPerson(null)).toBe(false);
     expect(askedForPerson(undefined)).toBe(false);
     expect(askedForPerson({ ...start, unasked: true })).toBe(false);
+  });
+});
+
+// 12/16: on the live line and in the model check the assistant was seen to say it was
+// reaching someone without using the tool. The route starts the ring when it says so.
+describe('whether the assistant said it is reaching a person', () => {
+  it.each([
+    "I'm trying to reach someone for you now. What's your name?",
+    "I'll try to reach someone for you right now. Can I get your name?",
+    'Let me try to reach someone for you. I can keep helping while I do.',
+    "I'm getting one of the instructors on the line for you, Dana.",
+    'Thanks, Emily. Let me get an instructor to help you with the gift certificate.',
+    'Awesome. To get Brooks scheduled, I\u2019ll need to connect you with one of our instructors. Let me try to reach someone now.',
+    "I'm going to try to reach someone for you, Tom.",
+  ])('yes: %s', (line) => {
+    expect(claimsToBeReaching(line)).toBe(true);
+  });
+
+  it.each([
+    'One of our instructors sets those up. I can have one call you back, or I can try to get someone on the line right now. Which would you like?',
+    'An instructor can call you back to book it, or I can try to get someone on the line for you right now, which would work better?',
+    "Perfect. I'll have an instructor call you back to set up your gift certificate.",
+    "I'll get one of our instructors to call you back at the number you are calling from.",
+    'I can get an instructor to give you a call back to book that discovery flight.',
+    "I'm sorry, I couldn't reach anyone just now. I can take your details and have someone call you right back.",
+    "I'm still trying to reach someone. I can keep helping while I do.",
+    'Should I try to reach someone for you?',
+    'A discovery flight is about an hour and you fly the plane with an instructor.',
+    "I'm here to help with questions about flight training. What brings you in today?",
+    'Can I get your name first?',
+  ])('no: %s', (line) => {
+    expect(claimsToBeReaching(line)).toBe(false);
   });
 });

@@ -61,6 +61,18 @@ and can change; say "current rate" rather than promising a price forever.
   instructor: at least one hour of ground and one hour in the air. Plan on a
   three-hour block with the instructor on checkout day; how much of it you use
   depends on your experience and proficiency.
+- The checkout flight itself usually runs about an hour and a half and no more
+  than two hours, at the aircraft rate plus the instructor rate.
+- A checkout in one of our Cessna 172s covers the others, glass panel or round
+  gauge. A pilot who has never flown round gauges may want a first flight in
+  that aircraft with an instructor.
+- Renter's insurance is required to rent: at least $80,000 of hull coverage.
+  The school works with Aviation Insurance Experts (Chad Smolik,
+  (682) 583-0474), who know what GoFlyTexas requires: tell them you need
+  renter's insurance for GoFlyTexas. Your instructor confirms the details at
+  the checkout.
+- Also required to rent: a pilot certificate, a current medical, and flying
+  within the last 90 days.
 
 ## Instrument and commercial training
 
