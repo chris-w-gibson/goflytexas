@@ -3,6 +3,7 @@ import { getSessionFromCookies } from '@/lib/auth';
 import {
   comingUpOwing,
   comingUpWords,
+  makeUpWords,
   owedWords,
   dayOffWords,
   inOrder,
@@ -223,8 +224,17 @@ export default async function OnCallPage({ searchParams }: { searchParams?: { sa
   });
   const people = inOrder(rotation.people);
   const working = people.filter((p) => !isOff(p.id, today, rotation.daysOff));
-  const upNext = comingUpOwing(people, rotation.pointer, today, rotation.daysOff, rotation.owed, Math.min(3, working.length));
+  const upNext = comingUpOwing(
+    people,
+    rotation.pointer,
+    today,
+    rotation.daysOff,
+    rotation.owed,
+    Math.min(3, working.length),
+    rotation.makeUp,
+  );
   const passedOver = owedWords(people, rotation.owed);
+  const madeUp = makeUpWords(people, rotation.makeUp);
   const next = upNext[0] ?? null;
   const canEdit = Boolean(session);
   const isAdmin = session?.role === 'admin';
@@ -265,6 +275,11 @@ export default async function OnCallPage({ searchParams }: { searchParams?: { sa
             <>Everyone in the rotation is off today, so leads go to the shared inbox.</>
           )}
         </p>
+        {madeUp.map((line) => (
+          <p key={line} className="text-sm text-slate-600" data-testid="rotation-make-up">
+            {line}
+          </p>
+        ))}
         {passedOver.map((line) => (
           <p key={line} className="text-sm text-slate-600" data-testid="rotation-passed-over">
             {line}

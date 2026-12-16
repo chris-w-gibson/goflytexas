@@ -629,3 +629,35 @@ caller asks for one; when the call is done it is saved as a soft lead the assist
   12/11. No migration: `callbackWanted` lives in `calls.extracted` (json).
 - Not done: stopping a ring once the caller changes their mind; proof on a live call that a
   person who presses 1 is joined to the caller (nobody has picked up a test yet).
+
+## A turn to make up (Jim's Teams message, 2026-12-15)
+
+Jim, with a picture of the On call page saying Trent gets the next lead: "Because the last lead
+ended up with Trent taking the call shouldn't the next lead go to Kristin and then skip Trent?
+Otherwise Trent will get two in a row and Kristine essentially gets skipped." What happened: a
+caller asked for a person at 3:02 PM, nobody picked up, and the lead went to Kristin, whose turn
+it was. He rang again at 3:07 and Trent took the call. The lead stayed Kristin's (a repeat caller
+stays with whoever holds the lead), nothing moved, and the next lead went to Trent.
+
+- **A repeat caller's lead moves to whoever takes the call** when it sits with somebody else who
+  has not reached the caller yet (`leadMovesToTaker`: an owner, not the taker, no
+  `first_contacted_at`). A lead its owner has already worked stays put. The move writes a note on
+  the lead under the assistant's name, so it does not read as something a person did.
+- **The first owner gets the next lead ahead of the list** (`rotation_state.make_up`, migration
+  `0019`, a user id once per turn to make up, oldest first). `nextLead` in `lib/rotation.ts`: the
+  first person in it who is working today gets the lead and the list does not move for it;
+  someone off keeps theirs for the day they are back; someone who left the rotation is dropped.
+  Only a lead the rotation handed out gives a turn back (`turnToMakeUp`: not a typed-in lead, not
+  a soft lead).
+- **The taker is settled as on any taken call** (`afterTakenCall`), against the list as it stood
+  before the make-up was added: if it was their turn the list moves past them, otherwise they owe
+  a turn. Tuesday's case comes out as Jim asked: Kristin next, then past Trent to Mark.
+- The On call page shows the make-up person as "Gets the next lead" and prints why
+  (`makeUpWords`); `ringCandidates` rings them first.
+- `giveLeadTo(leadId, userId, now, { makeUpFor })` does the move and the turns in the one locked
+  transaction. Checked against a real local Postgres carrying every migration
+  (`~/scripts/el-gate/gft1216/db_check.ts`, 14 checks) and in `lib/__tests__/rotation.test.ts`.
+- Migration `drizzle/0019_make_up_turns.sql` is hand-applied like 0006-0018 and must land
+  **before** the deploy: every read of `rotation_state` names the new column.
+- Not done: telling the first owner by email that the lead moved off them (the note and the On
+  call page are the record).

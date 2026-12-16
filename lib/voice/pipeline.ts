@@ -19,6 +19,7 @@ import {
   markContactedAt,
   recordEmailEvent,
 } from '@/lib/leads';
+import { leadMovesToTaker, turnToMakeUp } from '@/lib/rotation';
 import { giveLeadToSafely, handOutLeadSafely, handOutSoftLeadSafely, ownerOf } from '@/lib/rotationStore';
 import { callbackTalkNote } from './callback';
 import { callbackAuthor } from './callbackFlow';
@@ -340,11 +341,32 @@ export async function processStoredCall(
   // turn, whoever was up stays up and the taker is passed over later
   // (`giveLeadTo`). When nobody took it, the lead goes to the person whose
   // turn it was, as any other lead would.
+  //
+  // A caller who already had a lead and rang again (Jim 2026-12-15): when
+  // somebody other than the lead's owner took that call before the owner had
+  // reached them, the lead moves to the taker, and the first owner gets the
+  // next lead ahead of the list, because their turn bought them nothing.
   let owner: Awaited<ReturnType<typeof ownerOf>> = null;
   if (ring?.kind === 'taken') {
-    owner = lead.ownerId
-      ? await ownerOf(lead)
-      : ((await giveLeadToSafely(lead.id, ring.userId)) ?? (await handOutLeadSafely(lead.id)));
+    if (!lead.ownerId) {
+      owner = (await giveLeadToSafely(lead.id, ring.userId)) ?? (await handOutLeadSafely(lead.id));
+    } else if (leadMovesToTaker(lead, ring.userId)) {
+      const before = await ownerOf(lead);
+      const makeUpFor = turnToMakeUp(lead);
+      const moved = await giveLeadToSafely(lead.id, ring.userId, undefined, { makeUpFor });
+      if (moved) {
+        await addLeadNote({
+          leadId: lead.id,
+          authorName: AI_AUTHOR,
+          body: `${moved.name} took this caller's call ${whenCT(n.endedAt)}, so the lead moved to them${
+            before ? ` from ${before.name}` : ''
+          }.${before && makeUpFor ? ` ${before.name} gets the next lead ahead of the list.` : ''}`,
+        });
+      }
+      owner = moved ?? before;
+    } else {
+      owner = await ownerOf(lead);
+    }
   } else if (!human) {
     owner = lead.ownerId
       ? await ownerOf(lead)

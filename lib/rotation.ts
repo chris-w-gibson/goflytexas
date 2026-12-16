@@ -137,7 +137,59 @@ export function nextUpOwing(
   return { person: order[0] ?? null, owed: left };
 }
 
-/** The next `count` people to get a lead, with the turns owed taken into account. */
+/**
+ * Make-up turns (Jim 2026-12-15). A lead went to the person whose turn it was, the caller
+ * rang again before they had reached them, and somebody else took that call: the lead is
+ * now the taker's, so the first person's turn bought them nothing. "Shouldn't the next
+ * lead go to Kristin and then skip Trent? Otherwise Trent will get two in a row and
+ * Kristin essentially gets skipped." `makeUp` holds a user id once per turn to be made
+ * up, oldest first. Whoever is first in it and working today gets the next lead ahead of
+ * the list, and the list does not move for it. Someone who is off keeps theirs for the
+ * day they are back; someone who has left the rotation is dropped.
+ */
+export type Turns = { pointer: Pointer; owed: string[]; makeUp: string[] };
+
+/** Who gets the next lead, and how the list stands once they have it. */
+export function nextLead(
+  people: RotationPerson[],
+  turns: { pointer: Pointer; owed: readonly string[]; makeUp?: readonly string[] },
+  day: string,
+  daysOff: DayOff[],
+): Turns & { person: RotationPerson | null } {
+  const inList = new Set(people.map((p) => p.id));
+  const makeUp = (turns.makeUp ?? []).filter((id) => inList.has(id));
+  const at = makeUp.findIndex((id) => !isOff(id, day, daysOff));
+  if (at >= 0) {
+    const person = people.find((p) => p.id === makeUp[at])!;
+    return { person, pointer: turns.pointer, owed: [...turns.owed], makeUp: makeUp.filter((_, i) => i !== at) };
+  }
+  const next = nextUpOwing(people, turns.pointer, day, daysOff, turns.owed);
+  return {
+    person: next.person,
+    pointer: next.person ? pointerAfter(next.person) : turns.pointer,
+    owed: next.owed,
+    makeUp,
+  };
+}
+
+/** `userId` is given a turn to make up; nothing changes for someone who is not in the rotation. */
+export function withMakeUp(people: RotationPerson[], makeUp: readonly string[], userId: string): string[] {
+  return people.some((p) => p.id === userId) ? [...makeUp, userId] : [...makeUp];
+}
+
+/** "Kristin Mader gets the next lead ahead of the list…" for the On call page; empty when nobody is owed one. */
+export function makeUpWords(people: { id: string; name: string }[], makeUp: readonly string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const id of makeUp) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return people
+    .filter((p) => counts.has(p.id))
+    .map((p) => {
+      const n = counts.get(p.id)!;
+      return `${p.name} gets ${n === 1 ? 'the next lead' : `the next ${n} leads`} ahead of the list: a lead sent to them went to whoever took that caller's next call.`;
+    });
+}
+
+/** The next `count` people to get a lead, with the turns owed and the turns to make up taken into account. */
 export function comingUpOwing(
   people: RotationPerson[],
   pointer: Pointer,
@@ -145,16 +197,15 @@ export function comingUpOwing(
   daysOff: DayOff[],
   owed: readonly string[],
   count: number,
+  makeUp: readonly string[] = [],
 ): RotationPerson[] {
   const out: RotationPerson[] = [];
-  let at = pointer;
-  let left = [...owed];
+  let at: Turns = { pointer, owed: [...owed], makeUp: [...makeUp] };
   while (out.length < count) {
-    const next = nextUpOwing(people, at, day, daysOff, left);
+    const next = nextLead(people, at, day, daysOff);
     if (!next.person) break;
     out.push(next.person);
-    at = pointerAfter(next.person);
-    left = next.owed;
+    at = { pointer: next.pointer, owed: next.owed, makeUp: next.makeUp };
   }
   return out;
 }
@@ -171,12 +222,35 @@ export function afterTakenCall(
   daysOff: DayOff[],
   owed: readonly string[],
   takerId: string,
-): { pointer: Pointer; owed: string[] } {
+  makeUp: readonly string[] = [],
+): Turns {
   const taker = people.find((p) => p.id === takerId);
-  if (!taker) return { pointer, owed: [...owed] };
-  const next = nextUpOwing(people, pointer, day, daysOff, owed);
-  if (next.person?.id === takerId) return { pointer: pointerAfter(taker), owed: next.owed };
-  return { pointer, owed: [...owed, takerId] };
+  if (!taker) return { pointer, owed: [...owed], makeUp: [...makeUp] };
+  // "Their turn" includes a turn they were making up.
+  const next = nextLead(people, { pointer, owed, makeUp }, day, daysOff);
+  if (next.person?.id === takerId) return { pointer: next.pointer, owed: next.owed, makeUp: next.makeUp };
+  return { pointer, owed: [...owed, takerId], makeUp: [...makeUp] };
+}
+
+/**
+ * A caller who already has a lead rang again and `takerId` took the call. The lead moves
+ * to the taker when it sits with somebody else who has not reached the caller yet: the
+ * taker is the one who spoke to them. Once its owner has reached the caller it stays put.
+ */
+export function leadMovesToTaker(
+  lead: { ownerId: string | null; firstContactedAt: Date | null },
+  takerId: string,
+): boolean {
+  return !!lead.ownerId && lead.ownerId !== takerId && !lead.firstContactedAt;
+}
+
+/**
+ * Does the person the lead is moving off get a turn to make up? Only when the rotation
+ * gave it to them: a lead somebody typed in used nobody's turn, and a soft lead is on the
+ * soft list, which has no turns to make up.
+ */
+export function turnToMakeUp(lead: { ownerId: string | null; source: string; soft: boolean }): string | null {
+  return lead.ownerId && lead.source !== 'manual' && !lead.soft ? lead.ownerId : null;
 }
 
 /** "Jim Lewis is passed over once" for the On call page; empty when nobody owes a turn. */

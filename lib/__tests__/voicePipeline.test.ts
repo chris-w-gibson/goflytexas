@@ -338,6 +338,68 @@ describe('who a phone lead goes to', () => {
       expect(sent.call!.rangNoAnswer).toEqual(['Jim Lewis']);
     });
 
+    // Jim 2026-12-15: the lead had gone to Kristin, the caller rang again and Trent took it.
+    // "Shouldn't the next lead go to Kristin and then skip Trent?"
+    describe('when the caller already had a lead with somebody else', () => {
+      const kristin = { id: 'user-kristin', name: 'Kristin Mader', email: 'kristin@example.com' };
+      const held = (over: Partial<Lead> = {}) =>
+        ({ ...lead, ownerId: kristin.id, source: 'phone', soft: false, firstContactedAt: null, createdAt: new Date(endedAt.getTime() - 240_000), ...over }) as Lead;
+      const takenByMark = () => {
+        vi.mocked(calls.upsertCallEnded).mockResolvedValue(aiChild());
+        vi.mocked(calls.getCallByPlatformId).mockResolvedValue(
+          rung({ state: 'connected', step: 0, answeredUserId: mark.id, answeredName: mark.name }),
+        );
+        vi.mocked(ownerOf).mockResolvedValue(kristin);
+        vi.mocked(giveLeadToSafely).mockResolvedValue(mark);
+      };
+
+      it('the lead moves to the person who took the call and the first owner gets a turn to make up', async () => {
+        takenByMark();
+        vi.mocked(leads.findRecentLeadByPhone).mockResolvedValue(held());
+        await processCallEnd(missed, {});
+        expect(giveLeadToSafely).toHaveBeenCalledWith('lead-1', mark.id, undefined, { makeUpFor: kristin.id });
+        expect(handOutLeadSafely).not.toHaveBeenCalled();
+        const moved = vi.mocked(leads.addLeadNote).mock.calls.map((c) => c[0]).find((n) => n.body.includes('so the lead moved'))!;
+        expect(moved.authorName).toBe('AI phone agent');
+        expect(moved.body).toMatch(/^Mark King took this caller's call .+, so the lead moved to them from Kristin Mader\. Kristin Mader gets the next lead ahead of the list\.$/);
+        expect(vi.mocked(sendAdminNotification).mock.calls[0][1]!.owner).toEqual(mark);
+      });
+
+      it('a lead its owner has already worked stays with them, and nothing moves', async () => {
+        takenByMark();
+        vi.mocked(leads.findRecentLeadByPhone).mockResolvedValue(held({ firstContactedAt: new Date(endedAt.getTime() - 60_000) }));
+        await processCallEnd(missed, {});
+        expect(giveLeadToSafely).not.toHaveBeenCalled();
+        expect(vi.mocked(sendAdminNotification).mock.calls[0][1]!.owner).toEqual(kristin);
+      });
+
+      it('a lead somebody typed in moves without a turn to make up', async () => {
+        takenByMark();
+        vi.mocked(leads.findRecentLeadByPhone).mockResolvedValue(held({ source: 'manual' }));
+        await processCallEnd(missed, {});
+        expect(giveLeadToSafely).toHaveBeenCalledWith('lead-1', mark.id, undefined, { makeUpFor: null });
+        const moved = vi.mocked(leads.addLeadNote).mock.calls.map((c) => c[0]).find((n) => n.body.includes('so the lead moved'))!;
+        expect(moved.body).not.toContain('gets the next lead');
+      });
+
+      it('the owner taking their own caller again changes nothing', async () => {
+        takenByMark();
+        vi.mocked(ownerOf).mockResolvedValue(mark);
+        vi.mocked(leads.findRecentLeadByPhone).mockResolvedValue(held({ ownerId: mark.id }));
+        await processCallEnd(missed, {});
+        expect(giveLeadToSafely).not.toHaveBeenCalled();
+      });
+
+      it('if the move fails the lead stays where it was', async () => {
+        takenByMark();
+        vi.mocked(giveLeadToSafely).mockResolvedValue(null);
+        vi.mocked(leads.findRecentLeadByPhone).mockResolvedValue(held());
+        await processCallEnd(missed, {});
+        expect(vi.mocked(sendAdminNotification).mock.calls[0][1]!.owner).toEqual(kristin);
+        expect(vi.mocked(leads.addLeadNote).mock.calls.map((c) => c[0].body).some((b) => b.includes('so the lead moved'))).toBe(false);
+      });
+    });
+
     // Jim 2026-12-01: "If either of them do not answer AI call lead message goes
     // to the original first up person on rotation." Nobody is skipped any more.
     it('when nobody took it, the lead is handed out the usual way, to whoever was up', async () => {
