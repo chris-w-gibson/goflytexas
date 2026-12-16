@@ -68,3 +68,23 @@ describe('the call button on the lead email', () => {
     expect(html()).not.toContain('href="tel:+1');
   });
 });
+
+// Jim 2026-12-16 (Suggestions): a lead typed in on "+ Add lead" can be given to someone on
+// the On call list. That person has not seen it, so they get the lead email.
+describe('the email for a lead somebody typed in and gave away', () => {
+  it('says who typed it, and goes to the person it was given to alone', async () => {
+    await sendAdminNotification(lead, { owner: mark, typedBy: 'Jim Malone' });
+    const mail = send.mock.calls[0][0] as unknown as { html: string; to: string[]; subject: string };
+    expect(mail.html).toContain('Lead typed in by Jim Malone &mdash; given to you');
+    expect(mail.html).toContain('>Typed in</td>');
+    expect(mail.html).not.toContain('Website lead');
+    expect(mail.to).toEqual(['mark@example.com']);
+    expect(mail.subject).toContain('· to Mark');
+  });
+
+  it('a website lead still reads as one', async () => {
+    await sendAdminNotification(lead, { owner: mark });
+    expect(html()).toContain('Website lead');
+    expect(html()).toContain('>Submitted</td>');
+  });
+});

@@ -702,3 +702,57 @@ through to a person. What went wrong, and what changed:
   one must be made to the other.
 - Open with Jim: Abby quoted the round-gauge rate as $170 an hour. `lib/rates.ts`, the website
   and the block-time credit all say $180, last reviewed by Jim on 12/1, so it was left at $180.
+
+## Jim's three suggestions (Suggestions tab, 2026-12-16)
+
+The first asks to arrive through `/admin/suggestions` rather than Teams. All three sit in the
+lead flow.
+
+- **Junk leads.** "When it is a junk lead such as someone selling something… add an option to
+  'What happened?'… Then maybe delete or arch the lead… I also dont want to it to take the turn
+  from the lead distribution for that person." `/ack` has a junk answer (`JUNK_OUTCOME` in
+  `lib/outcomes.ts`, deliberately not one of `OUTCOME_OPTIONS`: nobody was reached, so no
+  response time is stamped) and the lead sheet has "Mark as junk". `markLeadJunk` in
+  `lib/rotationStore.ts` sets `leads.junk_at`, archives the lead and gives the turn back, in one
+  locked transaction; only the press that sets `junk_at` gives a turn, so a form sent twice
+  hands out one. It archives, never deletes: `/ack` needs no sign-in, and Delete stays on the
+  lead sheet.
+- **Which turn comes back (`turnBackForJunk`, `turnGivenBack` in `lib/rotation.ts`).** A regular
+  lead: the owner gets the next lead ahead of the list (`rotation_state.make_up`, as on 12/15),
+  or, if they owe a turn for a call taken out of turn, that debt is cancelled instead. A soft
+  lead: the same on the soft list, which now has its own turns to make up
+  (`rotation_state.soft_make_up`; `handOutSoftLead` reads it through `nextLead`). A typed-in
+  lead, a lead nobody holds, or an owner who has left the rotation: nothing comes back. The
+  turn goes to whoever holds the lead when it is marked; a lead handed over by hand first gives
+  it to the new holder, not the person the rotation picked.
+- **"Not junk"** (`clearLeadJunk`, on `/ack` and the lead sheet) takes the mark and the archive
+  off and takes the turn away again if it has not been used (`withoutMakeUp`). It does not put
+  back a debt the junk mark cancelled.
+- **The status box on `/ack`.** "After they click 'I've reached out' it would be real nice if it
+  took them to the screen attached to be able to enter the status… without having to login."
+  His picture was the lead sheet's Actions box. Once a touch is saved (or the lead has been
+  reached before), `/ack` shows Set status (`STATUS_LABELS`: New, Contacted, Converted (booked))
+  and Archive / Unarchive, each a POST behind the lead's contact token, each answering with a
+  line (`ackDone`, `?done=<code>`). Mark contacted is what saving the page already does. Delete
+  was left off on purpose.
+- **"+ Add lead" can give the lead to someone on the On call list.** "Who gets this lead?"
+  defaults to "Me"; rules in `lib/manualLead.ts` (`giveToChoice` refuses an id that is not on
+  the list). Given to someone else: a note says who typed it and who got it, and that person
+  gets the lead email (`sendAdminNotification` with `typedBy`: "Lead typed in by … — given to
+  you"), plus the lead text when that is on. A failed email does not lose the lead. The rotation
+  does not move either way: a typed lead uses nobody's turn.
+- The On call page's make-up line now gives both reasons (the caller's next call went to someone
+  else, or the lead was junk) and prints the soft list's make-up turns (`softMakeUpWords`).
+- Migration `drizzle/0020_junk_leads.sql` (`leads.junk_at`, `rotation_state.soft_make_up`) is
+  hand-applied like 0006-0019 and must land **before** the deploy: every read of `leads` and
+  `rotation_state` names the new columns.
+- Checked against a real local Postgres carrying every migration
+  (`~/scripts/el-gate/gft1216/db_check_junk.ts`, 21 checks) and by posting the real forms of a
+  local copy with a stand-in mail server and no browser
+  (`~/scripts/el-gate/gft1216/local_forms_check.py`, 39 checks).
+- **A typed lead may have no phone** (Chris 2026-12-16). "+ Add lead" has always shown Phone
+  without a star, but the server used the website's rule (`leadInputSchema`, a phone needed since
+  the first version) and answered an empty box with an error page. `manualLeadInputSchema` takes
+  an empty box as no phone; anything typed must still be a ten-digit number. With no phone the
+  lead is reached by email whatever was ticked (`manualPreferredContact`). The website form is
+  unchanged: a phone is needed there.

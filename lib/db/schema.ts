@@ -53,6 +53,9 @@ export const leads = pgTable('leads', {
   // Settled contacts (Jim 2026-09-24): hidden from the working list, out of
   // the drip, still subscribed until they or we unsubscribe them.
   archivedAt: timestamp('archived_at', { withTimezone: true }),
+  // 0020 (Jim 2026-12-16): a person marked this as junk (someone selling something,
+  // telemarketing). Marking archives it and gives the turn back to whoever it went to.
+  junkAt: timestamp('junk_at', { withTimezone: true }),
   // One-click "I've reached out" link in the owner notification email (no login).
   contactToken: uuid('contact_token').defaultRandom().notNull(),
 
@@ -294,6 +297,9 @@ export const rotationState = pgTable('rotation_state', {
   // 0017: where the soft-lead rotation stands. Same people, its own place in the list.
   softLastUserId: uuid('soft_last_user_id').references(() => users.id, { onDelete: 'set null' }),
   softLastPosition: integer('soft_last_position'),
+  // 0020 (Jim 2026-12-16): like makeUp, for the soft-lead list: someone whose soft lead
+  // turned out to be junk gets the next soft lead ahead of the list.
+  softMakeUp: jsonb('soft_make_up').$type<string[]>().notNull().default([]),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 

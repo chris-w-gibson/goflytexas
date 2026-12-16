@@ -2,10 +2,19 @@ import { createManualLeadAction } from '@/app/admin/actions';
 import { FLIGHT_INTERESTS } from '@/lib/constants';
 import { PhoneInput } from '@/components/PhoneInput';
 import { PHONE_PLACEHOLDER, PHONE_TYPED_PATTERN } from '@/lib/phoneTyping';
+import { getSessionFromCookies } from '@/lib/auth';
+import { giveToOptions } from '@/lib/manualLead';
+import { loadRotation, rotationDay } from '@/lib/rotationStore';
 
 export const dynamic = 'force-dynamic';
 
-export default function NewLeadPage() {
+export default async function NewLeadPage() {
+  // Jim 2026-12-16: a typed lead can be given to someone on the On call list.
+  const [session, rotation] = await Promise.all([
+    getSessionFromCookies(),
+    loadRotation(rotationDay(new Date())).catch(() => null),
+  ]);
+  const giveTo = giveToOptions(rotation?.people ?? [], session ? { id: session.uid, name: session.name } : null);
   return (
     <div className="max-w-2xl">
       <h1 className="text-2xl font-bold mb-2">Add lead manually</h1>
@@ -27,7 +36,9 @@ export default function NewLeadPage() {
             title="Ten digits. The brackets and the dash are added for you."
             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
           />
-          <p className="mt-1 text-xs text-slate-500">Ten digits. The brackets and the dash are added for you.</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Ten digits. The brackets and the dash are added for you. Leave it empty if they gave no number.
+          </p>
         </div>
 
         <div>
@@ -65,6 +76,26 @@ export default function NewLeadPage() {
             placeholder="What they asked about, when they called, etc."
             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
           />
+        </div>
+
+        <div>
+          <label htmlFor="giveTo" className="block text-sm font-medium mb-1">Who gets this lead?</label>
+          <select
+            id="giveTo"
+            name="giveTo"
+            defaultValue=""
+            data-testid="give-to"
+            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
+          >
+            {giveTo.map((o) => (
+              <option key={o.value || 'me'} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-slate-500">
+            Pick someone on the On call list to give it to them: they get the lead email. It does not use their turn.
+          </p>
         </div>
 
         <button

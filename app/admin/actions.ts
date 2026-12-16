@@ -13,10 +13,14 @@ import {
   type LeadStatus,
 } from '@/lib/leads';
 import { PIPELINE_STATUSES } from '@/lib/leadFilters';
-import { leadInputSchema } from '@/lib/validation';
+import { manualLeadInputSchema, manualPreferredContact } from '@/lib/validation';
 import { getSessionFromCookies, getUserById } from '@/lib/auth';
 import { addLeadNote } from '@/lib/leads';
-import { setLeadOwner } from '@/lib/rotationStore';
+import { clearLeadJunk, loadRotation, markLeadJunk, rotationDay, setLeadOwner } from '@/lib/rotationStore';
+import { junkWords } from '@/lib/rotation';
+import { giveToChoice } from '@/lib/manualLead';
+import { sendAdminNotification } from '@/lib/email';
+import { textLeadOwner } from '@/lib/leadText';
 import { getLeadById } from '@/lib/leads';
 import { callbackDeps } from '@/lib/voice/callbackDeps';
 import { startCallback } from '@/lib/voice/callbackFlow';
@@ -32,7 +36,7 @@ function revalidateLead(id?: string) {
 }
 
 export async function createManualLeadAction(formData: FormData) {
-  const parsed = leadInputSchema.safeParse({
+  const parsed = manualLeadInputSchema.safeParse({
     name: formData.get('name'),
     email: formData.get('email'),
     phone: formData.get('phone'),
@@ -45,18 +49,42 @@ export async function createManualLeadAction(formData: FormData) {
   }
   const data = parsed.data;
   // A lead someone typed in is theirs: they are the one talking to the person.
-  // The rotation does not move.
+  // Or they give it to someone on the On call list (Jim 2026-12-16, Suggestions:
+  // "we should be able to assign it to a member on the On Call list"). Either
+  // way the rotation does not move: a typed lead uses nobody's turn.
   const session = await getSessionFromCookies();
-  await createLead({
-    ...(session ? { ownerId: session.uid, assignedAt: new Date() } : {}),
+  const now = new Date();
+  const { people } = await loadRotation(rotationDay(now));
+  const choice = giveToChoice(String(formData.get('giveTo') ?? ''), people, session?.uid ?? null);
+  if (choice.kind === 'unknown') throw new Error('That person is not on the On call list');
+  const ownerId = choice.kind === 'person' ? choice.person.id : session?.uid ?? null;
+  const lead = await createLead({
+    ...(ownerId ? { ownerId, assignedAt: now } : {}),
     name: data.name,
     email: data.email,
     phone: data.phone || null,
     flightInterest: data.flightInterest || null,
-    preferredContact: data.preferredContact ?? 'phone',
+    preferredContact: manualPreferredContact(data.preferredContact, data.phone),
     message: data.message || null,
     source: 'manual',
   });
+  if (choice.kind === 'person') {
+    const typedBy = session?.name || session?.email || null;
+    const owner = choice.person;
+    await addLeadNote({
+      leadId: lead.id,
+      authorName: typedBy ?? 'Admin',
+      body: `Typed in and given to ${owner.name}.`,
+    });
+    // The person it went to has not seen it: they get the lead email, like any lead.
+    // A failed email must not lose the lead, which is already saved.
+    try {
+      await sendAdminNotification(lead, { owner, typedBy });
+      void textLeadOwner(owner.id);
+    } catch (err) {
+      console.error('[leads] typed-in lead saved, but its email to the person it went to failed', err);
+    }
+  }
   revalidateLead();
   redirect('/admin/leads');
 }
@@ -141,6 +169,39 @@ export async function unarchiveLeadAction(formData: FormData) {
   if (!id) throw new Error('Missing id');
   await unarchiveLead(id);
   revalidateLead(id);
+}
+
+/**
+ * "Mark as junk" on the lead sheet (Jim 2026-12-16): someone selling something or
+ * telemarketing. Archives the lead and gives the turn back to whoever it went to;
+ * the page comes back saying what happened to the turn.
+ */
+export async function markJunkAction(formData: FormData) {
+  const session = await getSessionFromCookies();
+  const id = String(formData.get('id') ?? '');
+  if (!id) throw new Error('Missing id');
+  const r = await markLeadJunk(id);
+  if (r.marked) {
+    await addLeadNote({ leadId: id, authorName: session?.name || session?.email || 'Admin', body: junkWords(r.back) });
+  }
+  revalidateLead(id);
+  redirect(`/admin/leads/${id}?junk=${r.marked ? r.back?.list ?? 'none' : 'already'}`);
+}
+
+/** "Not junk": the mark and the archive come off; a turn given back and not yet used is taken away again. */
+export async function notJunkAction(formData: FormData) {
+  const session = await getSessionFromCookies();
+  const id = String(formData.get('id') ?? '');
+  if (!id) throw new Error('Missing id');
+  if (await clearLeadJunk(id)) {
+    await addLeadNote({
+      leadId: id,
+      authorName: session?.name || session?.email || 'Admin',
+      body: 'Not junk after all: the junk mark is off and the lead is back on the working list.',
+    });
+  }
+  revalidateLead(id);
+  redirect(`/admin/leads/${id}?junk=off`);
 }
 
 /**

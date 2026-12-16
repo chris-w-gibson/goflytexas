@@ -275,9 +275,15 @@ export function callEyebrow(call: CallEmailContext): string {
  */
 export async function sendAdminNotification(
   lead: Lead,
-  opts?: { call?: CallEmailContext; owner?: LeadOwner | null },
+  opts?: {
+    call?: CallEmailContext;
+    owner?: LeadOwner | null;
+    /** A lead somebody typed in and gave to `owner` (Jim 2026-12-16): who typed it, null when unknown. */
+    typedBy?: string | null;
+  },
 ): Promise<void> {
   const call = opts?.call;
+  const typed = opts?.typedBy !== undefined;
   const owner = opts?.owner ?? null;
   const human = call?.answeredBy === 'human';
   const staff = call?.answeredByName ?? 'the team';
@@ -294,7 +300,11 @@ export async function sendAdminNotification(
   // Source-forward, no response-time nagging (Jim 2026-08-31: "my partner is
   // not going to like the idea he is being babysat") — the eyebrow says how
   // the lead came in, nothing more.
-  const eyebrow = call ? callEyebrow(call) : 'Website lead';
+  const eyebrow = call
+    ? callEyebrow(call)
+    : typed
+      ? `Lead typed in${opts?.typedBy ? ` by ${escape(opts.typedBy)}` : ''} &mdash; given to you`
+      : 'Website lead';
   const eyebrowColor = human || call?.putThroughTo ? '#0c2340' : call?.soft ? '#6b7280' : '#b91c1c';
   const followUps = call?.followUps ?? [];
   const conversation = call
@@ -335,7 +345,7 @@ export async function sendAdminNotification(
         ${owner ? `<tr><td style="padding:4px 0;color:#6b7280;">Went to</td><td><strong>${escape(owner.name)}</strong></td></tr>` : ''}
         ${call?.soft ? `<tr><td style="padding:4px 0;color:#6b7280;vertical-align:top;">Soft lead</td><td>${softWords(call).row} It is from the soft-lead list and did not use your turn for a regular lead.</td></tr>` : ''}
         <tr><td style="padding:4px 0;color:#6b7280;">Came from</td><td>${escape(source ?? 'Direct / organic')}</td></tr>
-        <tr><td style="padding:4px 0;color:#6b7280;">${call ? 'Call ended' : 'Submitted'}</td><td>${escape(new Date(lead.createdAt).toLocaleString('en-US', { timeZone: 'America/Chicago' }))} CT</td></tr>
+        <tr><td style="padding:4px 0;color:#6b7280;">${call ? 'Call ended' : typed ? 'Typed in' : 'Submitted'}</td><td>${escape(new Date(lead.createdAt).toLocaleString('en-US', { timeZone: 'America/Chicago' }))} CT</td></tr>
         ${!call && lead.message ? `<tr><td style="padding:4px 0;color:#6b7280;vertical-align:top;">Message</td><td style="white-space:pre-wrap;">${escape(lead.message)}</td></tr>` : ''}
       </table>
       ${call ? callLinksHtml(call, conversation !== '') : ''}

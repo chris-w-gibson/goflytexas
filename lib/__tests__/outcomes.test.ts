@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { composeFollowThrough, composeOutcomeNote, composeReachedOutNote } from '../outcomes';
+import {
+  JUNK_OUTCOME,
+  OUTCOME_OPTIONS,
+  STATUS_LABELS,
+  ackDone,
+  composeFollowThrough,
+  composeJunkNote,
+  composeOutcomeNote,
+  composeReachedOutNote,
+  isJunk,
+} from '../outcomes';
+import { PIPELINE_STATUSES } from '../leadFilters';
 
 describe('composeOutcomeNote', () => {
   it('joins selected outcomes with the free-text note', () => {
@@ -62,3 +73,37 @@ describe('a reminder on the reached-out note', () => {
   });
 });
 
+
+// Jim 2026-12-16 (Suggestions): a junk answer under "What happened?", and the status box
+// on the page the lead email opens.
+describe('a junk lead', () => {
+  it('is its own answer, not one of the ways a person was reached', () => {
+    expect(OUTCOME_OPTIONS.map((o): string => o.id)).not.toContain(JUNK_OUTCOME.id);
+    expect(isJunk(['phone', 'junk'])).toBe(true);
+    expect(isJunk(['phone'])).toBe(false);
+    // A stale or tampered form cannot write "junk" into an ordinary note.
+    expect(composeOutcomeNote(['junk'], '')).toBe('Marked as reached out.');
+  });
+
+  it('writes what was done and anything they typed', () => {
+    expect(composeJunkNote('Marked as junk and archived.', ' selling web design ')).toBe(
+      'Marked as junk and archived. — selling web design',
+    );
+    expect(composeJunkNote('Marked as junk and archived.', '')).toBe('Marked as junk and archived.');
+  });
+});
+
+describe('the status box on the reached-out page', () => {
+  it('names every pipeline status', () => {
+    expect(Object.keys(STATUS_LABELS).sort()).toEqual([...PIPELINE_STATUSES].sort());
+    expect(STATUS_LABELS.converted).toBe('Converted (booked)');
+  });
+
+  it('says what each button did, and nothing for a code it does not know', () => {
+    for (const s of PIPELINE_STATUSES) expect(ackDone(`status-${s}`)?.text).toContain(STATUS_LABELS[s]);
+    expect(ackDone('archived')?.tone).toBe('ok');
+    expect(ackDone('bad-status')?.tone).toBe('bad');
+    expect(ackDone('toString')).toBeNull();
+    expect(ackDone(undefined)).toBeNull();
+  });
+});

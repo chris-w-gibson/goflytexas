@@ -7,6 +7,7 @@ import {
   dayOffWords,
   everyoneComingUp,
   isOff,
+  junkWords,
   leadMovesToTaker,
   leadRecipients,
   makeUpWords,
@@ -18,9 +19,13 @@ import {
   orderForNewcomer,
   owedWords,
   pointerAfter,
+  softMakeUpWords,
+  turnBackForJunk,
+  turnGivenBack,
   turnToMakeUp,
   whatTheyDid,
   withMakeUp,
+  withoutMakeUp,
   type DayOff,
   type Pointer,
   type RotationPerson,
@@ -353,7 +358,7 @@ describe('a turn to make up', () => {
 
   it('says on the On call page who goes first and why', () => {
     expect(makeUpWords(list, ['kristin'])).toEqual([
-      "Kristin Mader gets the next lead ahead of the list: a lead sent to them went to whoever took that caller's next call.",
+      "Kristin Mader gets the next lead ahead of the list: a lead sent to them did not count as their turn (it went to whoever took that caller's next call, or it was junk).",
     ]);
     expect(makeUpWords(list, ['kristin', 'kristin'])[0]).toContain('gets the next 2 leads ahead of the list');
     expect(makeUpWords(list, [])).toEqual([]);
@@ -378,6 +383,61 @@ describe('a turn to make up', () => {
       expect(turnToMakeUp({ ...lead, source: 'manual' })).toBeNull();
       expect(turnToMakeUp({ ...lead, soft: true })).toBeNull();
       expect(turnToMakeUp({ ...lead, ownerId: null })).toBeNull();
+    });
+  });
+
+  // Jim 2026-12-16 (Suggestions): "someone selling something or offering to provide a
+  // service… I also dont want to it to take the turn from the lead distribution for
+  // that person."
+  describe('when a lead turns out to be junk', () => {
+    const lead = { ownerId: 'kristin', source: 'web', soft: false };
+
+    it('gives the turn back on the list the lead came from', () => {
+      expect(turnBackForJunk(lead)).toEqual({ userId: 'kristin', list: 'regular' });
+      expect(turnBackForJunk({ ...lead, source: 'phone', soft: true })).toEqual({ userId: 'kristin', list: 'soft' });
+    });
+
+    it('gives nothing back for a typed-in lead or a lead nobody holds', () => {
+      expect(turnBackForJunk({ ...lead, source: 'manual' })).toBeNull();
+      expect(turnBackForJunk({ ...lead, ownerId: null })).toBeNull();
+    });
+
+    it('puts the person ahead of the list for the next lead', () => {
+      const back = turnGivenBack(list, { owed: [], makeUp: [] }, 'kristin');
+      expect(back).toEqual({ owed: [], makeUp: ['kristin'] });
+      // Trent's turn is next on the list; Kristin goes first and the list does not move for it.
+      const next = nextLead(list, { pointer: afterKristin, ...back }, today, []);
+      expect([next.person?.id, next.pointer, next.makeUp]).toEqual(['kristin', afterKristin, []]);
+    });
+
+    it('cancels a turn they owe before it puts them ahead', () => {
+      expect(turnGivenBack(list, { owed: ['trent', 'kristin'], makeUp: [] }, 'kristin')).toEqual({
+        owed: ['trent'],
+        makeUp: [],
+      });
+    });
+
+    it('changes nothing for someone who has left the rotation', () => {
+      expect(turnGivenBack(list, { owed: ['stranger'], makeUp: [] }, 'stranger')).toEqual({
+        owed: ['stranger'],
+        makeUp: [],
+      });
+    });
+
+    it('takes the turn away again on "not junk" only while it is unused', () => {
+      expect(withoutMakeUp(['kristin', 'trent', 'kristin'], 'kristin')).toEqual(['kristin', 'trent']);
+      expect(withoutMakeUp(['trent'], 'kristin')).toEqual(['trent']);
+    });
+
+    it('says what happened to the turn', () => {
+      expect(junkWords({ name: 'Kristin Mader', list: 'regular' })).toBe(
+        "Marked as junk and archived. It did not count as Kristin Mader's turn: Kristin Mader gets the next lead ahead of the list.",
+      );
+      expect(junkWords({ name: 'Trent Wilcox', list: 'soft' })).toContain('gets the next soft lead ahead of the list');
+      expect(junkWords(null)).toBe('Marked as junk and archived.');
+      expect(softMakeUpWords(list, ['trent'])).toEqual([
+        'Trent Wilcox gets the next soft lead ahead of the list: a soft lead sent to them was junk.',
+      ]);
     });
   });
 });
