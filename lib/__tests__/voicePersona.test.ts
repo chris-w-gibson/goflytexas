@@ -33,6 +33,16 @@ describe('the assistant answers first', () => {
   });
 });
 
+// 12/14 on the live line: the assistant quoted the glass panel planes at one ninety-five
+// dollars an hour. The documents say one ninety; the wrong figure was this file's own example.
+describe('prices come from the documents', () => {
+  it('carries no example that reads like one of our prices', () => {
+    expect(VOICE_PERSONA).not.toMatch(/ninety-five/i);
+    expect(VOICE_PERSONA).not.toMatch(/glass panel planes are/i);
+    expect(VOICE_PERSONA).toContain('Take every price from the documents and from nowhere else');
+  });
+});
+
 describe('wrapUpInstruction', () => {
   it.each(['turns', 'time'] as const)('confirms only the callback number when out of %s', (reason) => {
     expect(wrapUpInstruction(reason)).toContain('confirm the callback number only if the caller has not confirmed it yet');
