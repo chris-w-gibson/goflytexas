@@ -6,10 +6,11 @@ import {
   afterTakenCall,
   everyoneComingUp,
   moved,
+  nextLead,
   nextUp,
-  nextUpOwing,
   orderForNewcomer,
   pointerAfter,
+  withMakeUp,
   type DayOff,
   type LeadOwner,
   type Pointer,
@@ -48,17 +49,19 @@ async function daysOffFrom(reader: Reader, day: string): Promise<DayOff[]> {
     .orderBy(asc(rotationDaysOff.startDay));
 }
 
-/** Where the list stands: who got the last lead, and the turns owed by people who took a call out of turn. */
-async function stateOf(reader: Reader): Promise<{ pointer: Pointer; owed: string[] }> {
+const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((id): id is string => typeof id === 'string') : []);
+
+/**
+ * Where the list stands: who got the last lead, the turns owed by people who took a call
+ * out of turn, and the turns to make up for people whose lead went to someone else.
+ */
+async function stateOf(reader: Reader): Promise<{ pointer: Pointer; owed: string[]; makeUp: string[] }> {
   const [row] = await reader.select().from(rotationState).where(eq(rotationState.id, 1)).limit(1);
   return {
     pointer: { userId: row?.lastUserId ?? null, position: row?.lastPosition ?? null },
-    owed: Array.isArray(row?.owedSkips) ? row.owedSkips.filter((id): id is string => typeof id === 'string') : [],
+    owed: ids(row?.owedSkips),
+    makeUp: ids(row?.makeUp),
   };
-}
-
-async function pointerOf(reader: Reader): Promise<Pointer> {
-  return (await stateOf(reader)).pointer;
 }
 
 export type RotationView = {
@@ -68,13 +71,15 @@ export type RotationView = {
   pointer: Pointer;
   /** A user id once per turn owed (a call taken out of turn). */
   owed: string[];
+  /** A user id once per turn to make up (their lead went to whoever took the caller's next call). */
+  makeUp: string[];
   /** People with a login who are not in the rotation. */
   others: { id: string; name: string; email: string }[];
 };
 
 /** Everything the On call page shows. */
 export async function loadRotation(day: string): Promise<RotationView> {
-  const [people, daysOff, { pointer, owed }, others] = await Promise.all([
+  const [people, daysOff, { pointer, owed, makeUp }, others] = await Promise.all([
     peopleIn(db),
     daysOffFrom(db, day),
     stateOf(db),
@@ -84,7 +89,7 @@ export async function loadRotation(day: string): Promise<RotationView> {
       .where(and(eq(users.inRotation, false), eq(users.disabled, false)))
       .orderBy(asc(users.name)),
   ]);
-  return { people, daysOff, pointer, owed, others };
+  return { people, daysOff, pointer, owed, makeUp, others };
 }
 
 /**
@@ -99,15 +104,21 @@ export async function handOutLead(leadId: string, now: Date = new Date()): Promi
     await tx.insert(rotationState).values({ id: 1 }).onConflictDoNothing();
     await tx.execute(sql`select id from rotation_state where id = 1 for update`);
     const [people, daysOff, state] = await Promise.all([peopleIn(tx), daysOffFrom(tx, day), stateOf(tx)]);
-    // Someone who took a caller out of turn is passed over here, once per turn owed (Jim 2026-12-01).
-    const next = nextUpOwing(people, state.pointer, day, daysOff, state.owed);
+    // Someone with a turn to make up goes first (Jim 2026-12-15); someone who took a caller
+    // out of turn is passed over, once per turn owed (Jim 2026-12-01).
+    const next = nextLead(people, state, day, daysOff);
     const person = next.person;
     if (!person) return null;
-    const after = pointerAfter(person);
     await tx.update(leads).set({ ownerId: person.id, assignedAt: now, updatedAt: now }).where(eq(leads.id, leadId));
     await tx
       .update(rotationState)
-      .set({ lastUserId: after.userId, lastPosition: after.position, owedSkips: next.owed, updatedAt: now })
+      .set({
+        lastUserId: next.pointer.userId,
+        lastPosition: next.pointer.position,
+        owedSkips: next.owed,
+        makeUp: next.makeUp,
+        updatedAt: now,
+      })
       .where(eq(rotationState.id, 1));
     return { id: person.id, name: person.name, email: person.email };
   });
@@ -171,8 +182,17 @@ export async function handOutLeadSafely(leadId: string, now: Date = new Date()):
  * is, so that person is still next, and the one who took the call is passed
  * over when their own turn comes (Jim 2026-12-01). Null when that person can
  * no longer hold a lead; the caller of this then hands it out the usual way.
+ *
+ * `makeUpFor`: the lead had already gone to this person on the rotation and is
+ * moving off them (the caller rang again and somebody else took it). Their turn
+ * bought them nothing, so they get the next lead ahead of the list (Jim 2026-12-15).
  */
-export async function giveLeadTo(leadId: string, userId: string, now: Date = new Date()): Promise<LeadOwner | null> {
+export async function giveLeadTo(
+  leadId: string,
+  userId: string,
+  now: Date = new Date(),
+  opts: { makeUpFor?: string | null } = {},
+): Promise<LeadOwner | null> {
   const day = rotationDay(now);
   return db.transaction(async (tx) => {
     await tx.insert(rotationState).values({ id: 1 }).onConflictDoNothing();
@@ -185,18 +205,32 @@ export async function giveLeadTo(leadId: string, userId: string, now: Date = new
     if (!person || person.disabled) return null;
     await tx.update(leads).set({ ownerId: person.id, assignedAt: now, updatedAt: now }).where(eq(leads.id, leadId));
     const [people, daysOff, state] = await Promise.all([peopleIn(tx), daysOffFrom(tx, day), stateOf(tx)]);
-    const after = afterTakenCall(people, state.pointer, day, daysOff, state.owed, person.id);
+    // The taker's turn is settled against the list as it stood; only then is the turn to make up added.
+    const after = afterTakenCall(people, state.pointer, day, daysOff, state.owed, person.id, state.makeUp);
+    const makeUp =
+      opts.makeUpFor && opts.makeUpFor !== person.id ? withMakeUp(people, after.makeUp, opts.makeUpFor) : after.makeUp;
     await tx
       .update(rotationState)
-      .set({ lastUserId: after.pointer.userId, lastPosition: after.pointer.position, owedSkips: after.owed, updatedAt: now })
+      .set({
+        lastUserId: after.pointer.userId,
+        lastPosition: after.pointer.position,
+        owedSkips: after.owed,
+        makeUp,
+        updatedAt: now,
+      })
       .where(eq(rotationState.id, 1));
     return { id: person.id, name: person.name, email: person.email };
   });
 }
 
-export async function giveLeadToSafely(leadId: string, userId: string, now: Date = new Date()): Promise<LeadOwner | null> {
+export async function giveLeadToSafely(
+  leadId: string,
+  userId: string,
+  now: Date = new Date(),
+  opts: { makeUpFor?: string | null } = {},
+): Promise<LeadOwner | null> {
   try {
-    return await giveLeadTo(leadId, userId, now);
+    return await giveLeadTo(leadId, userId, now, opts);
   } catch (err) {
     console.error('[rotation] could not give the lead to the person who took the call', err);
     return null;
@@ -209,14 +243,18 @@ export async function giveLeadToSafely(leadId: string, userId: string, now: Date
  */
 export async function ringCandidates(now: Date = new Date()): Promise<{ id: string; name: string; phone: string | null }[]> {
   const day = rotationDay(now);
-  const [people, daysOff, pointer, cells] = await Promise.all([
+  const [people, daysOff, state, cells] = await Promise.all([
     peopleIn(db),
     daysOffFrom(db, day),
-    pointerOf(db),
+    stateOf(db),
     db.select({ id: users.id, phone: users.phone }).from(users).where(eq(users.inRotation, true)),
   ]);
   const cellOf = new Map(cells.map((c) => [c.id, c.phone]));
-  return everyoneComingUp(people, pointer, day, daysOff).map((p) => ({ id: p.id, name: p.name, phone: cellOf.get(p.id) ?? null }));
+  // Whoever gets the next lead is rung first: someone making up a turn, then the list in order.
+  const first = nextLead(people, state, day, daysOff).person;
+  const order = everyoneComingUp(people, state.pointer, day, daysOff);
+  const rung = first ? [first, ...order.filter((p) => p.id !== first.id)] : order;
+  return rung.map((p) => ({ id: p.id, name: p.name, phone: cellOf.get(p.id) ?? null }));
 }
 
 /** Who a lead went to, when that person can still be written to. */

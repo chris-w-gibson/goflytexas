@@ -7,15 +7,20 @@ import {
   dayOffWords,
   everyoneComingUp,
   isOff,
+  leadMovesToTaker,
   leadRecipients,
+  makeUpWords,
   moved,
+  nextLead,
   nextUp,
   nextUpOwing,
   offThrough,
   orderForNewcomer,
   owedWords,
   pointerAfter,
+  turnToMakeUp,
   whatTheyDid,
+  withMakeUp,
   type DayOff,
   type Pointer,
   type RotationPerson,
@@ -202,7 +207,7 @@ describe('a ring nobody took', () => {
 describe('a call taken out of turn', () => {
   it('leaves the list where it was and the taker owing a turn', () => {
     // Mark is up. He does not pick up; Jim takes the call.
-    expect(afterTakenCall(team, nobodyYet, today, [], [], 'jim')).toEqual({ pointer: nobodyYet, owed: ['jim'] });
+    expect(afterTakenCall(team, nobodyYet, today, [], [], 'jim')).toEqual({ pointer: nobodyYet, owed: ['jim'], makeUp: [] });
   });
 
   it('then goes Mark, past Jim, to Kristen, and Jim is back in the list the round after', () => {
@@ -224,7 +229,7 @@ describe('a call taken out of turn', () => {
   });
 
   it('a call taken by the person whose turn it was is simply their turn', () => {
-    expect(afterTakenCall(team, nobodyYet, today, [], [], 'mark')).toEqual({ pointer: pointerAfter(mark), owed: [] });
+    expect(afterTakenCall(team, nobodyYet, today, [], [], 'mark')).toEqual({ pointer: pointerAfter(mark), owed: [], makeUp: [] });
   });
 
   it('keeps a debt for someone who is off today until the day they are back', () => {
@@ -247,6 +252,7 @@ describe('a call taken out of turn', () => {
     expect(afterTakenCall(team, pointerAfter(mark), today, [], ['jim'], 'stranger')).toEqual({
       pointer: pointerAfter(mark),
       owed: ['jim'],
+      makeUp: [],
     });
   });
 
@@ -254,5 +260,124 @@ describe('a call taken out of turn', () => {
     expect(owedWords(team, ['jim'])).toEqual(['Jim took a call that was not their turn and is passed over once.']);
     expect(owedWords(team, ['jim', 'jim'])).toEqual(['Jim took a call that was not their turn and is passed over 2 times.']);
     expect(owedWords(team, [])).toEqual([]);
+  });
+});
+
+// Jim 2026-12-15, with a picture of the On call page saying Trent gets the next lead:
+// "Because the last lead ended up with Trent taking the call shouldn't the next lead go to
+// Kristin and then skip Trent? Otherwise Trent will get two in a row and Kristine
+// essentially gets skipped." What had happened: a caller asked for a person, nobody picked
+// up, and the lead went to Kristin, whose turn it was. He rang again four minutes later
+// and Trent took the call.
+describe('a turn to make up', () => {
+  const kristin: RotationPerson = { id: 'kristin', name: 'Kristin Mader', email: 'k@example.com', order: 13 };
+  const trent: RotationPerson = { id: 'trent', name: 'Trent Wilcox', email: 't@example.com', order: 14 };
+  const markK: RotationPerson = { id: 'markk', name: 'Mark King', email: 'm@example.com', order: 17 };
+  const logan: RotationPerson = { id: 'logan', name: 'Logan Daniels', email: 'l@example.com', order: 10 };
+  const list = [logan, kristin, trent, markK];
+  const ids = (people: RotationPerson[]) => people.map((p) => p.id);
+
+  // Where the list stood when the caller rang again: Kristin had just been sent the lead.
+  const afterKristin = pointerAfter(kristin);
+
+  it("the day's own case: the next lead goes to Kristin, then past Trent to Mark", () => {
+    // Trent was up and took the call: that was his turn.
+    const taken = afterTakenCall(list, afterKristin, today, [], [], 'trent');
+    expect(taken).toEqual({ pointer: pointerAfter(trent), owed: [], makeUp: [] });
+    // Kristin's turn bought her nothing: she makes it up.
+    const makeUp = withMakeUp(list, taken.makeUp, 'kristin');
+    expect(ids(comingUpOwing(list, taken.pointer, today, [], taken.owed, 5, makeUp))).toEqual([
+      'kristin',
+      'markk',
+      'logan',
+      'kristin',
+      'trent',
+    ]);
+  });
+
+  it('a make-up lead does not move the list, and is spent once', () => {
+    const turns = { pointer: pointerAfter(trent), owed: [], makeUp: ['kristin'] };
+    const first = nextLead(list, turns, today, []);
+    expect([first.person?.id, first.pointer, first.makeUp]).toEqual(['kristin', pointerAfter(trent), []]);
+    const second = nextLead(list, first, today, []);
+    expect([second.person?.id, second.pointer]).toEqual(['markk', pointerAfter(markK)]);
+  });
+
+  it('when the taker was not the one up, the taker owes a turn and the first owner still goes first', () => {
+    // Trent is up; Mark takes the caller\'s second call.
+    const taken = afterTakenCall(list, afterKristin, today, [], [], 'markk');
+    expect(taken).toEqual({ pointer: afterKristin, owed: ['markk'], makeUp: [] });
+    const makeUp = withMakeUp(list, taken.makeUp, 'kristin');
+    expect(ids(comingUpOwing(list, taken.pointer, today, [], taken.owed, 4, makeUp))).toEqual([
+      'kristin',
+      'trent',
+      'logan',
+      'kristin',
+    ]);
+  });
+
+  it('still works when other leads were handed out in between', () => {
+    // The list has moved on to Logan since Kristin was sent the lead.
+    const turns = { pointer: pointerAfter(logan), owed: [], makeUp: ['kristin'] };
+    expect(ids(comingUpOwing(list, turns.pointer, today, [], turns.owed, 4, turns.makeUp))).toEqual([
+      'kristin',
+      'kristin',
+      'trent',
+      'markk',
+    ]);
+  });
+
+  it('someone making up a turn who takes a call spends it', () => {
+    const taken = afterTakenCall(list, pointerAfter(trent), today, [], [], 'kristin', ['kristin']);
+    expect(taken).toEqual({ pointer: pointerAfter(trent), owed: [], makeUp: [] });
+  });
+
+  it('keeps the turn for someone who is off today, and the list carries on meanwhile', () => {
+    const kristinOff = [off('kristin', today, today)];
+    const next = nextLead(list, { pointer: pointerAfter(trent), owed: [], makeUp: ['kristin'] }, today, kristinOff);
+    expect([next.person?.id, next.makeUp]).toEqual(['markk', ['kristin']]);
+  });
+
+  it('drops the turn of someone who has left the rotation', () => {
+    const next = nextLead([logan, trent, markK], { pointer: pointerAfter(trent), owed: [], makeUp: ['kristin'] }, today, []);
+    expect([next.person?.id, next.makeUp]).toEqual(['markk', []]);
+    expect(withMakeUp(list, [], 'stranger')).toEqual([]);
+  });
+
+  it('with nobody making up a turn, is the list as it was', () => {
+    const next = nextLead(list, { pointer: afterKristin, owed: ['trent'] }, today, []);
+    const plain = nextUpOwing(list, afterKristin, today, [], ['trent']);
+    expect([next.person, next.owed]).toEqual([plain.person, plain.owed]);
+    expect(nextLead([], { pointer: nobodyYet, owed: [], makeUp: ['kristin'] }, today, []).person).toBeNull();
+  });
+
+  it('says on the On call page who goes first and why', () => {
+    expect(makeUpWords(list, ['kristin'])).toEqual([
+      "Kristin Mader gets the next lead ahead of the list: a lead sent to them went to whoever took that caller's next call.",
+    ]);
+    expect(makeUpWords(list, ['kristin', 'kristin'])[0]).toContain('gets the next 2 leads ahead of the list');
+    expect(makeUpWords(list, [])).toEqual([]);
+  });
+
+  describe('when a lead moves to whoever took the call', () => {
+    const lead = { ownerId: 'kristin', firstContactedAt: null as Date | null, source: 'phone', soft: false };
+
+    it('moves when it sits with somebody else who has not reached the caller', () => {
+      expect(leadMovesToTaker(lead, 'trent')).toBe(true);
+    });
+
+    it('stays when its owner took the call, has already reached the caller, or there is no owner', () => {
+      expect(leadMovesToTaker(lead, 'kristin')).toBe(false);
+      expect(leadMovesToTaker({ ...lead, firstContactedAt: new Date() }, 'trent')).toBe(false);
+      expect(leadMovesToTaker({ ...lead, ownerId: null }, 'trent')).toBe(false);
+    });
+
+    it('gives a turn back only for a lead the rotation handed out', () => {
+      expect(turnToMakeUp(lead)).toBe('kristin');
+      expect(turnToMakeUp({ ...lead, source: 'web' })).toBe('kristin');
+      expect(turnToMakeUp({ ...lead, source: 'manual' })).toBeNull();
+      expect(turnToMakeUp({ ...lead, soft: true })).toBeNull();
+      expect(turnToMakeUp({ ...lead, ownerId: null })).toBeNull();
+    });
   });
 });

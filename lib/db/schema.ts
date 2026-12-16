@@ -287,6 +287,10 @@ export const rotationState = pgTable('rotation_state', {
   // 0017 (Jim 2026-12-01): a user id once per turn owed, for someone who took
   // a caller when it was not their turn. Spent when the list reaches them.
   owedSkips: jsonb('owed_skips').$type<string[]>().notNull().default([]),
+  // 0019 (Jim 2026-12-15): a user id once per turn to make up, oldest first, for someone
+  // whose lead went to whoever took that caller's next call. They get the next lead ahead
+  // of the list.
+  makeUp: jsonb('make_up').$type<string[]>().notNull().default([]),
   // 0017: where the soft-lead rotation stands. Same people, its own place in the list.
   softLastUserId: uuid('soft_last_user_id').references(() => users.id, { onDelete: 'set null' }),
   softLastPosition: integer('soft_last_position'),
