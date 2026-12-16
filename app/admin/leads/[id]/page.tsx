@@ -5,6 +5,8 @@ import {
   callBackAction,
   deleteLeadAction,
   markContactedAction,
+  markJunkAction,
+  notJunkAction,
   setOwnerAction,
   setSubscriptionAction,
   unarchiveLeadAction,
@@ -18,6 +20,7 @@ import { CallsSection } from './CallsSection';
 import { flightInterestLabel } from '@/lib/constants';
 import { getSessionFromCookies } from '@/lib/auth';
 import { ownerNames } from '@/lib/rotationStore';
+import { junkWords, turnBackForJunk } from '@/lib/rotation';
 import { asc, eq } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { users } from '@/lib/db/schema';
@@ -48,7 +51,7 @@ export default async function LeadDetailPage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams?: { callback?: string };
+  searchParams?: { callback?: string; junk?: string };
 }) {
   const lead = await getLeadById(params.id);
   if (!lead) notFound();
@@ -63,6 +66,18 @@ export default async function LeadDetailPage({
   const me = throughLine ? await callbackStaff(session.uid).catch(() => null) : null;
   const callbackPlaced = searchParams?.callback === 'placed';
   const callbackRefused = CALLBACK_REFUSALS.find((r) => r === searchParams?.callback);
+  // What "Mark as junk" / "Not junk" just did (`?junk=`).
+  const junk = searchParams?.junk;
+  const junkNotice =
+    junk === 'regular' || junk === 'soft'
+      ? junkWords(ownerName ? { name: ownerName, list: junk } : null)
+      : junk === 'none'
+        ? junkWords(null)
+        : junk === 'already'
+          ? 'This lead was already marked as junk. Nothing changed.'
+          : junk === 'off'
+            ? 'Saved. The junk mark is off and the lead is back on the working list.'
+            : null;
 
   return (
     <div className="space-y-6 max-w-3xl">
@@ -81,7 +96,33 @@ export default async function LeadDetailPage({
         </p>
       </div>
 
-      {lead.archivedAt ? (
+      {junkNotice ? (
+        <p
+          role="status"
+          data-testid="junk-notice"
+          className="rounded-lg bg-green-50 border border-green-200 px-4 py-3 text-sm text-green-800"
+        >
+          {junkNotice}
+        </p>
+      ) : null}
+
+      {lead.junkAt ? (
+        <div
+          className="rounded-lg bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-900 flex items-center justify-between gap-3"
+          data-testid="lead-junk"
+        >
+          <span>
+            Marked as junk {centralDateTime(lead.junkAt)}: someone selling something or telemarketing. Archived, off the
+            working list.
+          </span>
+          <form action={notJunkAction}>
+            <input type="hidden" name="id" value={lead.id} />
+            <button type="submit" className="text-sky-700 hover:underline font-medium whitespace-nowrap">
+              Not junk
+            </button>
+          </form>
+        </div>
+      ) : lead.archivedAt ? (
         <div className="rounded-lg bg-slate-100 border border-slate-200 px-4 py-3 text-sm text-slate-700 flex items-center justify-between gap-3">
           <span>Archived {centralDateTime(lead.archivedAt)} — settled, off the working list.</span>
           <form action={unarchiveLeadAction}>
@@ -252,6 +293,22 @@ export default async function LeadDetailPage({
             </button>
             <span className="text-xs text-slate-500">
               Settled — off the working list and out of the follow-ups. Stays subscribed until they or we unsubscribe them.
+            </span>
+          </form>
+        )}
+
+        {lead.junkAt ? null : (
+          <form action={markJunkAction} className="flex items-center gap-3">
+            <input type="hidden" name="id" value={lead.id} />
+            <button
+              type="submit"
+              className="border border-amber-600 text-amber-800 px-4 py-2 rounded-lg text-sm font-medium hover:bg-amber-50"
+            >
+              Mark as junk
+            </button>
+            <span className="text-xs text-slate-500">
+              Someone selling something or telemarketing. Archives it
+              {ownerName && turnBackForJunk(lead) ? ` and gives ${ownerName} the turn back` : ''}.
             </span>
           </form>
         )}

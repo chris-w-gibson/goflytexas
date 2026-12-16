@@ -1,10 +1,31 @@
 import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { addLeadNote, getLeadByContactToken, markContactedByToken, setFollowUp } from '@/lib/leads';
+import {
+  addLeadNote,
+  archiveLead,
+  getLeadByContactToken,
+  markContactedByToken,
+  setFollowUp,
+  unarchiveLead,
+  updateLeadStatus,
+  type LeadStatus,
+} from '@/lib/leads';
 import { formatDuration, responseState } from '@/lib/followup';
-import { FOLLOW_THROUGH, OUTCOME_OPTIONS, composeReachedOutNote } from '@/lib/outcomes';
-import { ownerOf } from '@/lib/rotationStore';
+import {
+  FOLLOW_THROUGH,
+  JUNK_OUTCOME,
+  OUTCOME_OPTIONS,
+  STATUS_LABELS,
+  ackDone,
+  composeJunkNote,
+  composeReachedOutNote,
+  isJunk,
+} from '@/lib/outcomes';
+import { clearLeadJunk, markLeadJunk, ownerOf } from '@/lib/rotationStore';
+import { junkWords, turnBackForJunk } from '@/lib/rotation';
+import { PIPELINE_STATUSES } from '@/lib/leadFilters';
+import { centralDateTime } from '@/lib/centralTime';
 import { flightInterestLabel } from '@/lib/constants';
 import { showPhone } from '@/lib/voice/phone';
 import {
@@ -24,6 +45,12 @@ import {
 // ticked (`?did=voicemail`); the interest has its own line; and a follow-up
 // reminder can be set here ("just like the iPhone follow up"), which emails the
 // lead back to whoever holds it when the time comes. No sign-in, as before.
+//
+// Jim 2026-12-16 (Suggestions): a "junk" answer, which archives the lead and gives
+// the turn back to whoever it went to; and, once the touch is saved, the status box
+// from the lead sheet (set status, archive), so a booking can be marked without
+// signing in. Deleting stays on the lead sheet, behind the sign-in. Every button
+// here is a POST, so a mail scanner opening the link changes nothing.
 export const dynamic = 'force-dynamic';
 export const metadata = { robots: { index: false, follow: false } };
 
@@ -35,6 +62,17 @@ async function ackAction(formData: FormData) {
   const outcomes = formData.getAll('outcome').map(String);
   const note = String(formData.get('note') ?? '');
   const now = new Date();
+  if (isJunk(outcomes)) {
+    // Nobody was reached: no response time is stamped and no reminder is set.
+    const junk = await getLeadByContactToken(token);
+    if (!junk) return;
+    const r = await markLeadJunk(junk.id, now);
+    if (r.marked) {
+      await addLeadNote({ leadId: junk.id, authorName: author, body: composeJunkNote(junkWords(r.back), note) });
+    }
+    revalidateLeads();
+    redirect(`${pageFor(token)}&done=${r.marked ? `junk&turn=${r.back?.list ?? 'none'}` : 'junk-already'}`);
+  }
   const plan = remindPlan(String(formData.get('remindAt') ?? ''), formData.get('remindClear') === '1', now);
   const lead = await markContactedByToken(token);
   if (lead) {
@@ -51,15 +89,66 @@ async function ackAction(formData: FormData) {
     const next = followUpAfterTouch(lead.followUpAt, plan, now);
     if (next.change) await setFollowUp(lead.id, next.at, author);
   }
+  revalidateLeads();
+  redirect(`${pageFor(token)}&saved=1${plan.kind === 'bad' ? '&remind=bad' : ''}`);
+}
+
+function pageFor(token: string): string {
+  return `/ack?token=${encodeURIComponent(token)}`;
+}
+
+function revalidateLeads() {
   revalidatePath('/admin');
   revalidatePath('/admin/leads');
-  redirect(`/ack?token=${encodeURIComponent(token)}&saved=1${plan.kind === 'bad' ? '&remind=bad' : ''}`);
+}
+
+/** "Set status" in the status box: the same change the lead sheet's Update button makes. */
+async function statusAction(formData: FormData) {
+  'use server';
+  const token = String(formData.get('token') ?? '');
+  const status = String(formData.get('status') ?? '');
+  const lead = token ? await getLeadByContactToken(token) : undefined;
+  if (!lead) return;
+  if (!(PIPELINE_STATUSES as readonly string[]).includes(status)) redirect(`${pageFor(token)}&done=bad-status`);
+  await updateLeadStatus(lead.id, status as LeadStatus);
+  revalidateLeads();
+  redirect(`${pageFor(token)}&done=status-${status}`);
+}
+
+/** "Archive" / "Unarchive" in the status box. */
+async function archiveAction(formData: FormData) {
+  'use server';
+  const token = String(formData.get('token') ?? '');
+  const lead = token ? await getLeadByContactToken(token) : undefined;
+  if (!lead) return;
+  const back = formData.get('to') === 'active';
+  if (back) await unarchiveLead(lead.id);
+  else await archiveLead(lead.id);
+  revalidateLeads();
+  redirect(`${pageFor(token)}&done=${back ? 'unarchived' : 'archived'}`);
+}
+
+/** "Not junk": the mark and the archive come off; a turn given back and not yet used is taken away again. */
+async function notJunkAction(formData: FormData) {
+  'use server';
+  const token = String(formData.get('token') ?? '');
+  const lead = token ? await getLeadByContactToken(token) : undefined;
+  if (!lead) return;
+  if (await clearLeadJunk(lead.id)) {
+    await addLeadNote({
+      leadId: lead.id,
+      authorName: String(formData.get('author') ?? '').trim() || 'Unknown',
+      body: 'Not junk after all: the junk mark is off and the lead is back on the working list.',
+    });
+  }
+  revalidateLeads();
+  redirect(`${pageFor(token)}&done=not-junk`);
 }
 
 export default async function AckPage({
   searchParams,
 }: {
-  searchParams?: { token?: string; saved?: string; did?: string; remind?: string };
+  searchParams?: { token?: string; saved?: string; did?: string; remind?: string; done?: string; turn?: string };
 }) {
   const token = searchParams?.token;
   const lead = token ? await getLeadByContactToken(token).catch(() => undefined) : undefined;
@@ -86,9 +175,60 @@ export default async function AckPage({
   const did = OUTCOME_OPTIONS.some((o) => o.id === searchParams?.did) ? searchParams?.did : undefined;
   const now = new Date();
   const followUp = followUpState(lead.followUpAt, now);
+  // What a button on this page just did (`?done=`). The junk line names whose turn came back.
+  const turn = searchParams?.turn;
+  const done =
+    searchParams?.done === 'junk'
+      ? {
+          tone: 'ok' as const,
+          text: junkWords(owner && (turn === 'regular' || turn === 'soft') ? { name: owner.name, list: turn } : null),
+        }
+      : ackDone(searchParams?.done);
+  const doneLine = done ? (
+    <div
+      role={done.tone === 'ok' ? 'status' : 'alert'}
+      data-testid="ack-done"
+      className={`mb-4 rounded-lg border px-4 py-3 text-sm ${
+        done.tone === 'ok' ? 'bg-green-50 border-green-200 text-green-800' : 'bg-amber-50 border-amber-200 text-amber-900'
+      }`}
+    >
+      {done.text}
+    </div>
+  ) : null;
+
+  if (lead.junkAt) {
+    return (
+      <Layout>
+        {doneLine}
+        <h1 className="text-2xl font-bold mb-1">{lead.name}</h1>
+        <p className="text-slate-600 text-sm mb-4">
+          {[showPhone(lead.phone), lead.email].filter(Boolean).join(' · ')}
+        </p>
+        <p className="text-sm text-slate-800 mb-4" data-testid="ack-junk">
+          Marked as junk {centralDateTime(lead.junkAt)}. It is archived: off the working list and out of the
+          follow-ups.
+        </p>
+        <form action={notJunkAction} className="flex flex-wrap items-center gap-3">
+          <input type="hidden" name="token" value={lead.contactToken} />
+          <input type="hidden" name="author" value={owner?.name ?? ''} />
+          <button
+            type="submit"
+            className="border border-slate-400 text-slate-800 px-4 py-2 rounded-lg text-sm font-medium hover:bg-slate-50"
+          >
+            Not junk: put it back
+          </button>
+          <span className="text-xs text-slate-500">Marked by mistake? This puts the lead back on the working list.</span>
+        </form>
+      </Layout>
+    );
+  }
+
+  // Jim 2026-12-16: once the touch is saved, the status can be set here without signing in.
+  const showStatus = saved || !!done || state.kind === 'responded';
 
   return (
     <Layout>
+      {doneLine}
       {saved ? (
         <div className="mb-4 rounded-lg bg-green-50 border border-green-200 px-4 py-3 text-sm text-green-800">
           Saved — the note is on the lead sheet in{' '}
@@ -111,6 +251,54 @@ export default async function AckPage({
         >
           &#10003; Reached out
         </p>
+      ) : null}
+      {showStatus ? (
+        <section
+          data-testid="ack-status"
+          className="mb-5 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3"
+          aria-label="Where this lead stands"
+        >
+          <h2 className="text-sm font-semibold">Where does {lead.name} stand now?</h2>
+          <form action={statusAction} className="flex flex-wrap items-center gap-3">
+            <input type="hidden" name="token" value={lead.contactToken} />
+            <label htmlFor="ack-status-pick" className="text-sm font-medium">
+              Set status:
+            </label>
+            <select
+              id="ack-status-pick"
+              name="status"
+              defaultValue={lead.status}
+              className="border border-slate-300 rounded px-2 py-1.5 text-sm bg-white"
+            >
+              {PIPELINE_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {STATUS_LABELS[s]}
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              className="bg-navy-900 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-navy-800"
+            >
+              Update
+            </button>
+          </form>
+          <form action={archiveAction} className="flex flex-wrap items-center gap-3">
+            <input type="hidden" name="token" value={lead.contactToken} />
+            {lead.archivedAt ? <input type="hidden" name="to" value="active" /> : null}
+            <button
+              type="submit"
+              className="border border-slate-400 text-slate-800 px-4 py-2 rounded-lg text-sm font-medium hover:bg-white"
+            >
+              {lead.archivedAt ? 'Unarchive' : 'Archive'}
+            </button>
+            <span className="text-xs text-slate-500">
+              {lead.archivedAt
+                ? `Archived ${centralDateTime(lead.archivedAt)}. This puts it back on the working list.`
+                : 'Settled: off the working list and out of the follow-ups.'}
+            </span>
+          </form>
+        </section>
       ) : null}
       <h1 className="text-2xl font-bold mb-1">Reached out to {lead.name}?</h1>
       <p className="text-slate-600 text-sm mb-2">
@@ -147,6 +335,25 @@ export default async function AckPage({
                 {o.label}
               </label>
             ))}
+            <label
+              className="flex items-start gap-2.5 text-sm text-slate-800 border-t border-slate-200 pt-2 mt-1"
+              data-testid="ack-junk-pick"
+            >
+              <input
+                type="checkbox"
+                name="outcome"
+                value={JUNK_OUTCOME.id}
+                className="h-4 w-4 mt-0.5 rounded border-slate-300 text-red-700 focus:ring-red-600"
+              />
+              <span>
+                {JUNK_OUTCOME.label}
+                <span className="block text-xs text-slate-500">
+                  Saving with this ticked archives the lead
+                  {owner && turnBackForJunk(lead) ? ` and gives ${owner.name} the turn back` : ''}. Nothing else on this
+                  page is recorded.
+                </span>
+              </span>
+            </label>
           </div>
         </fieldset>
         <fieldset className="space-y-3">

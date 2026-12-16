@@ -180,7 +180,7 @@ export default async function LeadsPage({
                     </Link>
                     <div className="text-xs text-slate-500">
                       {centralDate(l.createdAt)}
-                      {l.archivedAt ? ' · archived' : ''}
+                      {l.junkAt ? ' · junk, archived' : l.archivedAt ? ' · archived' : ''}
                     </div>
                   </td>
                   <td className="px-3 py-2 text-slate-600">

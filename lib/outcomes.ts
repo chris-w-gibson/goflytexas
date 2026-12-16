@@ -66,3 +66,59 @@ export function composeReachedOutNote(
   if (!stands) return done;
   return done === 'Marked as reached out.' ? stands : `${done}\n${stands}`;
 }
+
+/**
+ * Junk (Jim 2026-12-16, Suggestions): "When it is a junk lead such as someone selling
+ * something or offering to provide a service or product lets add an option to 'What
+ * happened?' to indicate it is a junk lead / telemarketing. Then maybe delete or arch the
+ * lead… I also dont want to it to take the turn from the lead distribution for that person."
+ * Not one of OUTCOME_OPTIONS: nobody was reached, so it stamps no response time. It
+ * archives the lead and gives the turn back; with it ticked the other answers are left out.
+ */
+export const JUNK_OUTCOME = {
+  id: 'junk',
+  label: 'Junk: someone selling something or telemarketing, not a real lead',
+} as const;
+
+export function isJunk(outcomes: readonly string[]): boolean {
+  return outcomes.includes(JUNK_OUTCOME.id);
+}
+
+/** The lead-sheet note for a junk mark: what was done, what became of the turn, then anything they typed. */
+export function composeJunkNote(words: string, note: string): string {
+  const trimmed = note.trim();
+  return trimmed ? `${words} — ${trimmed}` : words;
+}
+
+/**
+ * The status box on the page the lead email opens (Jim 2026-12-16, Suggestions: after
+ * "I've reached out", "it would be real nice if it took them to the screen attached to be
+ * able to enter the status… without having to login and go to that lead"). His picture was
+ * the lead sheet's Actions box. The status names people read; the stored values do not change.
+ */
+export const STATUS_LABELS = {
+  new: 'New',
+  contacted: 'Contacted',
+  converted: 'Converted (booked)',
+} as const;
+
+export type AckDone = { tone: 'ok' | 'bad'; text: string };
+
+const DONE = {
+  'status-new': { tone: 'ok', text: 'Saved. The status is New.' },
+  'status-contacted': { tone: 'ok', text: 'Saved. The status is Contacted.' },
+  'status-converted': { tone: 'ok', text: 'Saved. The status is Converted (booked).' },
+  archived: { tone: 'ok', text: 'Saved. The lead is archived: off the working list and out of the follow-ups.' },
+  unarchived: { tone: 'ok', text: 'Saved. The lead is back on the working list.' },
+  'not-junk': { tone: 'ok', text: 'Saved. The junk mark is off and the lead is back on the working list.' },
+  'junk-already': { tone: 'ok', text: 'This lead was already marked as junk. Nothing changed.' },
+  'bad-status': { tone: 'bad', text: 'Not saved. That was not a status.' },
+} as const satisfies Record<string, AckDone>;
+
+export type AckDoneCode = keyof typeof DONE;
+
+/** The line for what came back in the address (`?done=<code>`), or null for nothing or an unknown code. */
+export function ackDone(v: string | string[] | undefined): AckDone | null {
+  const code = Array.isArray(v) ? v[0] : v;
+  return code && Object.prototype.hasOwnProperty.call(DONE, code) ? DONE[code as AckDoneCode] : null;
+}

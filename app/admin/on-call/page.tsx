@@ -5,6 +5,7 @@ import {
   comingUpWords,
   makeUpWords,
   owedWords,
+  softMakeUpWords,
   dayOffWords,
   inOrder,
   isOff,
@@ -234,7 +235,7 @@ export default async function OnCallPage({ searchParams }: { searchParams?: { sa
     rotation.makeUp,
   );
   const passedOver = owedWords(people, rotation.owed);
-  const madeUp = makeUpWords(people, rotation.makeUp);
+  const madeUp = [...makeUpWords(people, rotation.makeUp), ...softMakeUpWords(people, rotation.softMakeUp)];
   const next = upNext[0] ?? null;
   const canEdit = Boolean(session);
   const isAdmin = session?.role === 'admin';

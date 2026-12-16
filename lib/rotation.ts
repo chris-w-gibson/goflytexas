@@ -185,8 +185,69 @@ export function makeUpWords(people: { id: string; name: string }[], makeUp: read
     .filter((p) => counts.has(p.id))
     .map((p) => {
       const n = counts.get(p.id)!;
-      return `${p.name} gets ${n === 1 ? 'the next lead' : `the next ${n} leads`} ahead of the list: a lead sent to them went to whoever took that caller's next call.`;
+      return `${p.name} gets ${n === 1 ? 'the next lead' : `the next ${n} leads`} ahead of the list: a lead sent to them did not count as their turn (it went to whoever took that caller's next call, or it was junk).`;
     });
+}
+
+/** The same line for the soft-lead list, where the only turn to make up is a junk lead's. */
+export function softMakeUpWords(people: { id: string; name: string }[], makeUp: readonly string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const id of makeUp) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return people
+    .filter((p) => counts.has(p.id))
+    .map((p) => {
+      const n = counts.get(p.id)!;
+      return `${p.name} gets ${n === 1 ? 'the next soft lead' : `the next ${n} soft leads`} ahead of the list: a soft lead sent to them was junk.`;
+    });
+}
+
+/**
+ * Junk leads (Jim 2026-12-16): "someone selling something or offering to provide a service…
+ * I also dont want to it to take the turn from the lead distribution for that person."
+ * Whose turn comes back and on which list. Nobody's when nobody holds the lead, or when
+ * somebody typed it in (a typed lead used no turn).
+ */
+export type TurnBack = { userId: string; list: 'regular' | 'soft' };
+
+export function turnBackForJunk(lead: { ownerId: string | null; source: string; soft: boolean }): TurnBack | null {
+  if (!lead.ownerId || lead.source === 'manual') return null;
+  return { userId: lead.ownerId, list: lead.soft ? 'soft' : 'regular' };
+}
+
+/**
+ * Give `userId` their turn back. If they owe a turn (they took a caller out of turn), that
+ * debt is cancelled; otherwise they get the next lead ahead of the list. Nothing changes for
+ * someone who is not in the rotation.
+ */
+export function turnGivenBack(
+  people: RotationPerson[],
+  turns: { owed: readonly string[]; makeUp: readonly string[] },
+  userId: string,
+): { owed: string[]; makeUp: string[] } {
+  const owed = [...turns.owed];
+  const at = owed.indexOf(userId);
+  if (at >= 0 && people.some((p) => p.id === userId)) {
+    owed.splice(at, 1);
+    return { owed, makeUp: [...turns.makeUp] };
+  }
+  return { owed, makeUp: withMakeUp(people, turns.makeUp, userId) };
+}
+
+/**
+ * "Not junk": the turn that was given back is taken away again when it has not been used
+ * yet (the newest one of theirs). A turn already used stays used.
+ */
+export function withoutMakeUp(makeUp: readonly string[], userId: string): string[] {
+  const at = makeUp.lastIndexOf(userId);
+  return at < 0 ? [...makeUp] : makeUp.filter((_, i) => i !== at);
+}
+
+/** What the page says after a lead is marked as junk. */
+export function junkWords(back: { name: string; list: 'regular' | 'soft' } | null): string {
+  if (!back) return 'Marked as junk and archived.';
+  return `Marked as junk and archived. It did not count as ${back.name}'s turn: ${back.name} gets the next ${
+    back.list === 'soft' ? 'soft lead' : 'lead'
+  } ahead of the list.`;
 }
 
 /** The next `count` people to get a lead, with the turns owed and the turns to make up taken into account. */
