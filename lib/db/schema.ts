@@ -146,6 +146,13 @@ export const botDocuments = pgTable('bot_documents', {
     onDelete: 'set null',
   }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  // Jim 2026-12-16: a note typed into a box ('typed') next to an uploaded file ('upload'),
+  // and either one can be opened and changed. Names are kept as text so the line under a
+  // document still reads right after an account is removed.
+  source: text('source').notNull().default('upload'),
+  addedByName: text('added_by_name'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }),
+  updatedByName: text('updated_by_name'),
 });
 
 export type BotDocument = typeof botDocuments.$inferSelect;

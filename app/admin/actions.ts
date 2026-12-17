@@ -15,7 +15,8 @@ import {
 import { PIPELINE_STATUSES } from '@/lib/leadFilters';
 import { manualLeadInputSchema, manualPreferredContact } from '@/lib/validation';
 import { getSessionFromCookies, getUserById } from '@/lib/auth';
-import { addLeadNote } from '@/lib/leads';
+import { addLeadNote, setFollowUp } from '@/lib/leads';
+import { remindDone, remindNote, remindPlan } from '@/lib/followUpReminder';
 import { clearLeadJunk, loadRotation, markLeadJunk, rotationDay, setLeadOwner } from '@/lib/rotationStore';
 import { junkWords } from '@/lib/rotation';
 import { giveToChoice } from '@/lib/manualLead';
@@ -202,6 +203,29 @@ export async function notJunkAction(formData: FormData) {
   }
   revalidateLead(id);
   redirect(`/admin/leads/${id}?junk=off`);
+}
+
+/**
+ * The reminder box on the lead sheet (Trent 2026-12-16, Suggestions). Sets, moves or clears
+ * the follow-up reminder without logging a touch; the lead gets a line saying so.
+ */
+export async function setReminderAction(formData: FormData) {
+  const session = await getSessionFromCookies();
+  const id = String(formData.get('id') ?? '');
+  const lead = id ? await getLeadById(id) : undefined;
+  if (!lead) throw new Error('Missing id');
+  const clear = formData.get('press') === 'clear';
+  const plan = remindPlan(clear ? '' : String(formData.get('remindAt') ?? ''), clear, new Date());
+  const done = remindDone(plan, lead.followUpAt);
+  const by = session?.name || session?.email || 'Admin';
+  const at = plan.kind === 'set' ? plan.at : null;
+  if (done === 'set' || done === 'moved' || done === 'cleared') {
+    await setFollowUp(lead.id, at, by);
+    const note = remindNote(done, at);
+    if (note) await addLeadNote({ leadId: lead.id, authorName: by, body: note });
+    revalidateLead(lead.id);
+  }
+  redirect(`/admin/leads/${lead.id}?remind=${done}#actions`);
 }
 
 /**

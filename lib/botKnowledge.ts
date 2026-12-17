@@ -1,10 +1,17 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { desc, asc, eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { botDocuments, type BotDocument } from '@/lib/db/schema';
+import {
+  formatKnowledgeText,
+  MAX_EXTRACTED_BYTES,
+  NO_KNOWLEDGE_FALLBACK,
+  orderKnowledge,
+  type Knowledge,
+  type KnowledgeSource,
+} from '@/lib/botKnowledgeRules';
 
-/** Max extracted text stored per document (~50 KB). */
-export const MAX_EXTRACTED_BYTES = 50 * 1024;
+export { formatKnowledgeText, MAX_EXTRACTED_BYTES, NO_KNOWLEDGE_FALLBACK };
 /** Max upload size accepted before extraction (PDFs compress text well). */
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
@@ -84,6 +91,8 @@ export async function createBotDocument(input: {
   mimeType: string;
   content: string;
   uploadedBy: string | null;
+  source?: KnowledgeSource;
+  addedByName?: string | null;
 }): Promise<BotDocument> {
   const [doc] = await db.insert(botDocuments).values(input).returning();
   return doc;
@@ -110,36 +119,37 @@ export async function deleteBotDocument(id: string): Promise<void> {
   await db.delete(botDocuments).where(eq(botDocuments.id, id));
 }
 
+/** Someone opened it and changed the name or the text. */
+export async function updateBotDocument(
+  id: string,
+  patch: { title: string; content: string },
+  byName: string,
+  now: Date = new Date(),
+): Promise<void> {
+  await db
+    .update(botDocuments)
+    .set({ title: patch.title, content: patch.content, updatedAt: now, updatedByName: byName })
+    .where(eq(botDocuments.id, id));
+}
+
 /**
- * Active documents in deterministic (id) order for the chat system prompt.
- * Ordering must be stable across requests — a shuffled doc list silently
+ * What the assistants read: the active documents in a deterministic order (`orderKnowledge`),
+ * typed notes last. The order must be stable across requests: a shuffled list silently
  * invalidates the Anthropic prompt cache.
  */
-export async function getActiveKnowledge(): Promise<
-  Array<Pick<BotDocument, 'id' | 'title' | 'content'>>
-> {
-  return db
+export async function getActiveKnowledge(): Promise<Knowledge[]> {
+  const rows = await db
     .select({
       id: botDocuments.id,
       title: botDocuments.title,
       content: botDocuments.content,
+      source: botDocuments.source,
+      createdAt: botDocuments.createdAt,
+      updatedAt: botDocuments.updatedAt,
     })
     .from(botDocuments)
-    .where(eq(botDocuments.isActive, true))
-    .orderBy(asc(botDocuments.id));
-}
-
-export const NO_KNOWLEDGE_FALLBACK =
-  'No reference documents have been uploaded yet. Say you cannot answer detailed questions right now and offer the contact options.';
-
-/** Pure: the exact <document> wrapping both the chat and voice brains use. */
-export function formatKnowledgeText(
-  docs: Array<Pick<BotDocument, 'title' | 'content'>>,
-): string {
-  if (docs.length === 0) return NO_KNOWLEDGE_FALLBACK;
-  return docs
-    .map((doc) => `<document title="${doc.title}">\n${doc.content}\n</document>`)
-    .join('\n\n');
+    .where(eq(botDocuments.isActive, true));
+  return orderKnowledge(rows);
 }
 
 const KNOWLEDGE_CACHE_MS = 60 * 1000;
