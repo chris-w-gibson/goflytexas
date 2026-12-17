@@ -6,6 +6,9 @@ import {
   followUpState,
   pickedInstant,
   pickedValue,
+  remindDone,
+  remindDoneWords,
+  remindNote,
   remindPlan,
   remindWords,
   reminderIsDue,
@@ -141,5 +144,47 @@ describe('when the reminder email goes', () => {
     const twoTwenty = at('2026-12-03T20:20:00Z');
     expect(reminderIsDue(twoTwenty, at('2026-12-03T19:17:00Z'))).toBe(false);
     expect(reminderIsDue(twoTwenty, at('2026-12-03T20:17:00Z'))).toBe(true);
+  });
+});
+
+// Trent 2026-12-16 (Suggestions): "Can we add in a reminder for a follow up in this screen",
+// with a picture of the lead sheet.
+describe('the reminder box on the lead sheet', () => {
+  const now = new Date('2026-12-17T18:00:00Z'); // noon Central
+  const at = new Date('2026-12-18T20:00:00Z'); // Fri Dec 18, 2:00 PM Central
+
+  it('sets one where there was none, and moves one that was set', () => {
+    const plan = remindPlan('2026-12-18T14:00', false, now);
+    expect(plan).toEqual({ kind: 'set', at });
+    expect(remindDone(plan, null)).toBe('set');
+    expect(remindDone(plan, new Date('2026-12-20T20:00:00Z'))).toBe('moved');
+    expect(remindNote('set', at)).toBe('Follow-up reminder: Fri, Dec 18, 2:00 PM');
+    expect(remindNote('moved', at)).toBe('Follow-up reminder: Fri, Dec 18, 2:00 PM');
+  });
+
+  it('clears one that is set, and says nothing happened when none was', () => {
+    const plan = remindPlan('', true, now);
+    expect(remindDone(plan, at)).toBe('cleared');
+    expect(remindNote('cleared', null)).toBe('Follow-up reminder cleared.');
+    expect(remindDone(plan, null)).toBe('empty');
+    expect(remindNote('empty', null)).toBeNull();
+  });
+
+  it('refuses a time that has passed and an empty box, and writes no note', () => {
+    expect(remindDone(remindPlan('2026-12-17T09:00', false, now), null)).toBe('bad');
+    expect(remindDone(remindPlan('', false, now), at)).toBe('empty');
+    expect(remindNote('bad', null)).toBeNull();
+  });
+
+  it('says what happened, in plain words', () => {
+    expect(remindDoneWords('set', at)).toEqual({ tone: 'ok', text: 'Saved. The reminder is set for Fri, Dec 18, 2:00 PM.' });
+    expect(remindDoneWords('moved', at)?.tone).toBe('ok');
+    expect(remindDoneWords('cleared', null)).toEqual({ tone: 'ok', text: 'Saved. The reminder is cleared.' });
+    expect(remindDoneWords('empty', null)?.tone).toBe('bad');
+    expect(remindDoneWords('bad', null)?.text).toContain('had already passed');
+    expect(remindDoneWords(undefined, at)).toBeNull();
+    expect(remindDoneWords('nonsense', at)).toBeNull();
+    // An address opened later, after the reminder is gone, says nothing rather than a wrong time.
+    expect(remindDoneWords('set', null)).toBeNull();
   });
 });

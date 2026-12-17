@@ -141,3 +141,43 @@ export function followUpState(at: Date | string | null | undefined, now: Date): 
 export function reminderIsDue(at: Date | string, now: Date, lookaheadMinutes = REMIND_LOOKAHEAD_MINUTES): boolean {
   return new Date(at).getTime() <= now.getTime() + lookaheadMinutes * 60_000;
 }
+
+/**
+ * The reminder box on the lead sheet (Trent 2026-12-16, Suggestions: "Can we add in a
+ * reminder for a follow up in this screen"). The same rules as the page the lead email opens,
+ * without logging a touch: what was done, as a note for the lead and a line for the page.
+ */
+export type RemindDone = 'set' | 'moved' | 'cleared' | 'empty' | 'bad';
+
+export function remindDone(plan: RemindPlan, current: Date | string | null | undefined): RemindDone {
+  if (plan.kind === 'bad') return 'bad';
+  if (plan.kind === 'set') return current ? 'moved' : 'set';
+  if (plan.kind === 'clear' && current) return 'cleared';
+  return 'empty';
+}
+
+/** The line on the lead for a reminder set, moved or cleared; null when nothing changed. */
+export function remindNote(done: RemindDone, at: Date | null): string | null {
+  if ((done === 'set' || done === 'moved') && at) return `Follow-up reminder: ${remindWords(at)}`;
+  if (done === 'cleared') return 'Follow-up reminder cleared.';
+  return null;
+}
+
+/** What the lead sheet says after the box is used (`?remind=`). */
+export function remindDoneWords(code: string | undefined, at: Date | string | null | undefined): { tone: 'ok' | 'bad'; text: string } | null {
+  switch (code) {
+    case 'set':
+    case 'moved':
+      return at
+        ? { tone: 'ok', text: `Saved. The reminder is set for ${remindWords(at)}.` }
+        : null;
+    case 'cleared':
+      return { tone: 'ok', text: 'Saved. The reminder is cleared.' };
+    case 'empty':
+      return { tone: 'bad', text: 'No reminder was set: pick a day and a time first.' };
+    case 'bad':
+      return { tone: 'bad', text: 'No reminder was set: the day and time picked had already passed, or is too far out. Pick it again.' };
+    default:
+      return null;
+  }
+}

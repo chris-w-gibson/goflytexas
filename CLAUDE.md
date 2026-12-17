@@ -785,3 +785,26 @@ without closing, no answering back, and the person who sent it was not told.
   storage (`~/scripts/el-gate/gft1216/local_replies_check.py`, 36 checks). The three client
   pieces (reply box, tab number, seen stamp) are not covered by that: check them in the browser
   after the deploy.
+
+## Typing a note for the assistant, and opening a document (Jim's Teams, 2026-12-16)
+
+Jim, twice on 12/16: "need a way to update GFT bot by just typing in the box". Until then `/admin/bot-knowledge` took files only and nobody could read or change what was in one.
+
+- **The box.** "Tell the assistant something" sits above the upload on `/admin/bot-knowledge` (`NoteForm.tsx`, `addBotNoteAction`). The words are required; the short name is optional and falls back to the first line (`noteTitle`). A note is one more `bot_documents` row: `source = 'typed'`, `filename = 'Typed note'`, `added_by_name` = whoever typed it. Limit 4,000 characters (`NOTE_MAX`); longer belongs in a document.
+- **Open and edit.** Every row has "Open and edit" → `/admin/bot-knowledge/[id]` (`EditForm.tsx`, `saveBotDocumentAction`): the name and every word the assistant reads, in one box. Only the text taken out of an uploaded file was ever kept, so that text is the document. A save that changes something stamps `updated_at` + `updated_by_name` and the list says "Changed by … · date"; a save that changes nothing stamps nothing.
+- **What the assistants are handed** (`lib/botKnowledgeRules.ts`, pure, shared by the website chat and the phone assistant): uploaded documents first, by id, exactly as before; then the typed notes, oldest first, under one line (`NOTES_LEAD`) that says a note is right where it disagrees with a document and the later note is right where two disagree. With no typed notes the text is byte-for-byte what it was.
+- **When it takes effect.** Every Bot Knowledge action (type, edit, upload, switch on or off, delete) now calls `invalidateKnowledgeCache()`, which had been written and never called: a change used to take up to a minute. The cache is per server process.
+- **Who.** Anyone signed in, the same as uploading. Typing and editing need a real account (the name goes on the row); the break-glass key can still upload and read.
+- **A typed note changes what the assistant says, nothing else.** A price in a note does not change `lib/rates.ts`, the website or the block-time credit. The page says so.
+- The chat assistant's instructions moved from the route file to `lib/chatPersona.ts` (`CHAT_PERSONA`), unchanged, so a script can ask the model with the real thing.
+- Migration `drizzle/0022_bot_typed_notes.sql` (four columns on `bot_documents`), applied by hand before the deploy like the others.
+- Model check, nothing written anywhere: `railway run -e production -s goflytexas -- npx tsx scripts/bot-notes-check.ts` (both assistants: a note adds a fact, wins over a document, a later note wins over an earlier one, and what a note does not touch still comes from the document).
+
+## A reminder box on the lead sheet (Trent, Suggestions tab, 2026-12-16)
+
+Trent: "Can we add in a reminder for a follow up in this screen", with a picture of the lead sheet. The sheet had only a link to the page the lead email opens, where the reminder box lives beside "I've reached out"; he did not find it.
+
+- The Actions box has "Remind me to follow up": a day-and-time box and "Set reminder"; with one set, "Move reminder" and "Clear reminder" (`setReminderAction`). Same rules as the email page (`remindPlan`: Central time, not in the past, not more than 400 days out) and the same reminder email to whoever holds the lead.
+- It does not log a touch: status, first response and last contacted are left alone. The lead gets a line ("Follow-up reminder: Fri, Dec 18, 2:00 PM" or "Follow-up reminder cleared.").
+- The page comes back at `?remind=set|moved|cleared|empty|bad#actions` and says what happened (`remindDoneWords`).
+- The Follow up row's link is now two: "Set a reminder" (jumps to the box) and "Log a touch" (the email page, as before).

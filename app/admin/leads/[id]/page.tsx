@@ -8,6 +8,7 @@ import {
   markJunkAction,
   notJunkAction,
   setOwnerAction,
+  setReminderAction,
   setSubscriptionAction,
   unarchiveLeadAction,
   updateStatusAction,
@@ -28,7 +29,7 @@ import { centralDateTime } from '@/lib/centralTime';
 import { callbackOn, callbackRefusalWords, cellEnding, type CallbackRefusal } from '@/lib/voice/callback';
 import { callbackStaff } from '@/lib/voice/callbackStore';
 import { showPhone, telHref } from '@/lib/voice/phone';
-import { followUpState } from '@/lib/followUpReminder';
+import { followUpState, pickedValue, remindDoneWords } from '@/lib/followUpReminder';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,7 +52,7 @@ export default async function LeadDetailPage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams?: { callback?: string; junk?: string };
+  searchParams?: { callback?: string; junk?: string; remind?: string };
 }) {
   const lead = await getLeadById(params.id);
   if (!lead) notFound();
@@ -66,6 +67,10 @@ export default async function LeadDetailPage({
   const me = throughLine ? await callbackStaff(session.uid).catch(() => null) : null;
   const callbackPlaced = searchParams?.callback === 'placed';
   const callbackRefused = CALLBACK_REFUSALS.find((r) => r === searchParams?.callback);
+  // What the reminder box just did (`?remind=`).
+  const now = new Date();
+  const followUp = followUpState(lead.followUpAt, now);
+  const remindSaid = remindDoneWords(searchParams?.remind, lead.followUpAt);
   // What "Mark as junk" / "Not junk" just did (`?junk=`).
   const junk = searchParams?.junk;
   const junkNotice =
@@ -228,7 +233,7 @@ export default async function LeadDetailPage({
         <Row label="Last contacted">{lead.lastContactedAt ? centralDateTime(lead.lastContactedAt) : '—'}</Row>
         <Row label="Follow up">
           {(() => {
-            const f = followUpState(lead.followUpAt, new Date());
+            const f = followUp;
             return (
               <span className="inline-flex flex-wrap items-center gap-3" data-testid="lead-follow-up">
                 {f.kind === 'none' ? (
@@ -239,8 +244,11 @@ export default async function LeadDetailPage({
                     {lead.followUpSetBy ? <span className="font-normal text-slate-500"> · set by {lead.followUpSetBy}</span> : null}
                   </span>
                 )}
+                <a href="#actions" className="text-xs text-sky-700 hover:underline">
+                  {f.kind === 'none' ? 'Set a reminder' : 'Move or clear it'}
+                </a>
                 <a href={`/ack?token=${lead.contactToken}`} className="text-xs text-sky-700 hover:underline">
-                  {f.kind === 'none' ? 'Log a touch or set a reminder' : 'Log a touch or move it'}
+                  Log a touch
                 </a>
               </span>
             );
@@ -252,7 +260,7 @@ export default async function LeadDetailPage({
         </div>
       </div>
 
-      <div className="bg-white rounded-lg border border-slate-200 p-6 space-y-4">
+      <div id="actions" className="bg-white rounded-lg border border-slate-200 p-6 space-y-4 scroll-mt-4">
         <h2 className="font-semibold">Actions</h2>
 
         <form action={markContactedAction} className="flex items-center gap-3">
@@ -280,6 +288,59 @@ export default async function LeadDetailPage({
           >
             Update
           </button>
+        </form>
+
+        {/* Trent 2026-12-16 (Suggestions): "Can we add in a reminder for a follow up in this screen". */}
+        <form action={setReminderAction} className="space-y-2" data-testid="lead-remind">
+          <input type="hidden" name="id" value={lead.id} />
+          <div className="flex flex-wrap items-center gap-3">
+            <label htmlFor="lead-remind-at" className="text-sm font-medium">
+              Remind me to follow up:
+            </label>
+            <input
+              id="lead-remind-at"
+              type="datetime-local"
+              name="remindAt"
+              min={pickedValue(now)}
+              className="border border-slate-300 rounded px-2 py-1 text-sm bg-white"
+            />
+            <button
+              type="submit"
+              name="press"
+              value="set"
+              className="bg-navy-900 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-navy-800"
+            >
+              {followUp.kind === 'none' ? 'Set reminder' : 'Move reminder'}
+            </button>
+            {followUp.kind === 'none' ? null : (
+              <button
+                type="submit"
+                name="press"
+                value="clear"
+                className="border border-slate-400 text-slate-800 px-4 py-2 rounded-lg text-sm font-medium hover:bg-slate-50"
+              >
+                Clear reminder
+              </button>
+            )}
+          </div>
+          <p className="text-xs text-slate-500" data-testid="lead-remind-words">
+            {followUp.kind === 'none'
+              ? `Pick the day and the time (Central). When it comes, this lead is emailed to ${ownerName ?? 'whoever holds it'}.`
+              : followUp.kind === 'ahead'
+                ? `A reminder is set for ${followUp.words}${lead.followUpSetBy ? ` (by ${lead.followUpSetBy})` : ''}. Pick a new day and time to move it.`
+                : `The reminder for ${followUp.words} has come. Pick a new day and time, or clear it.`}
+          </p>
+          {remindSaid ? (
+            <p
+              role="status"
+              data-testid="remind-notice"
+              className={`rounded-lg border px-3 py-2 text-sm ${
+                remindSaid.tone === 'ok' ? 'bg-green-50 border-green-200 text-green-800' : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}
+            >
+              {remindSaid.text}
+            </p>
+          ) : null}
         </form>
 
         {lead.archivedAt ? null : (

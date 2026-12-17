@@ -32,7 +32,7 @@ export function UploadForm() {
       }}
       className="bg-white border border-slate-200 rounded-xl p-4 space-y-3"
     >
-      <h2 className="font-semibold text-navy-900">Add a document</h2>
+      <h2 className="font-semibold text-navy-900">Or upload a document</h2>
       <p className="text-sm text-slate-600">
         Upload a PDF, Word (.docx), .txt, or .md file. The bot answers visitor questions using only
         these documents — public-safe info only.
