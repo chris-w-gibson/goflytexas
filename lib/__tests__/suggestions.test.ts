@@ -3,12 +3,16 @@ import {
   BODY_MAX,
   checkBody,
   checkPicture,
-  cleanReply,
+  checkReply,
   drawsInBrowser,
   MAX_PICTURE_BYTES,
   parseKind,
   parseView,
   pictureKey,
+  REPLY_BODY_MAX,
+  replyNoticeRecipients,
+  showsIn,
+  unseenReplies,
 } from '../suggestions/rules';
 import { suggestionRecipients } from '../email';
 
@@ -60,7 +64,7 @@ describe('the small rules', () => {
     );
   });
 
-  it('reads the kind, the view and the reply', () => {
+  it('reads the kind and the view', () => {
     expect([parseKind('bug'), parseKind('suggestion'), parseKind('other'), parseView('all'), parseView(undefined)]).toEqual([
       'bug',
       'suggestion',
@@ -68,7 +72,6 @@ describe('the small rules', () => {
       'all',
       'open',
     ]);
-    expect([cleanReply('  Fixed 11/26.  '), cleanReply('   '), cleanReply(undefined)]).toEqual(['Fixed 11/26.', null, null]);
   });
 
   it('draws what a browser can and links a HEIC', () => {
@@ -80,5 +83,58 @@ describe('the small rules', () => {
       [],
       ['a@x.co', 'b@x.co'],
     ]);
+  });
+});
+
+// Chris 2026-12-16: answer a suggestion in the app, like EnviroLink, not in Teams.
+describe('the conversation on a suggestion', () => {
+  const jim = 'u-jim';
+  const chris = 'u-chris';
+  const at = (h: number) => new Date(Date.UTC(2026, 11, 16, h));
+  const reply = (id: string, authorId: string | null, h: number) => ({ id, authorId, createdAt: at(h) });
+
+  it('takes words, a picture, or both, and refuses nothing at all', () => {
+    expect(checkReply('  It is live.  ', false)).toEqual({ ok: true, body: 'It is live.' });
+    expect(checkReply('', true)).toEqual({ ok: true, body: '' });
+    expect(checkReply('   ', false)).toEqual({ ok: false, error: 'Write a reply, or add a picture.' });
+    expect(checkReply(undefined, false).ok).toBe(false);
+    expect(checkReply('x'.repeat(REPLY_BODY_MAX + 1), false).ok).toBe(false);
+  });
+
+  it('is new to the person who sent the suggestion until they look', () => {
+    const thread = [reply('a', chris, 10), reply('b', jim, 11), reply('c', chris, 12), reply('d', null, 13)];
+    const ids = (seen: Date | null, viewer: string | null, author: string | null = jim) =>
+      unseenReplies({ authorId: author, authorSeenAt: seen }, thread, viewer).map((r) => r.id);
+    // never looked: everything someone else wrote, and never their own reply
+    expect(ids(null, jim)).toEqual(['a', 'c', 'd']);
+    // looked at 11:30: only what came after
+    expect(ids(new Date(Date.UTC(2026, 11, 16, 11, 30)), jim)).toEqual(['c', 'd']);
+    // looked after the last one: nothing
+    expect(ids(at(14), jim)).toEqual([]);
+  });
+
+  it('is new to nobody else: not the one who answered, not a bystander, not the break-glass key', () => {
+    const thread = [reply('a', chris, 10), reply('b', jim, 11)];
+    const s = { authorId: jim, authorSeenAt: null };
+    expect([unseenReplies(s, thread, chris), unseenReplies(s, thread, 'u-mark'), unseenReplies(s, thread, null)]).toEqual([[], [], []]);
+    // the sender's account is gone: nobody has it as theirs
+    expect(unseenReplies({ authorId: null, authorSeenAt: null }, thread, jim)).toEqual([]);
+  });
+
+  it('keeps a done one on the Open list while its sender has an unread answer', () => {
+    expect([showsIn('open', 'open', 0), showsIn('open', 'done', 0), showsIn('open', 'done', 2), showsIn('all', 'done', 0)]).toEqual([
+      true,
+      false,
+      true,
+      true,
+    ]);
+  });
+
+  it('mails a reply to the people who look after the hub, never to the one who wrote it', () => {
+    const keepers = ['chris@example.com', 'Mark@Example.com'];
+    expect(replyNoticeRecipients(keepers, 'jim@example.com')).toEqual(keepers);
+    expect(replyNoticeRecipients(keepers, ' MARK@example.com ')).toEqual(['chris@example.com']);
+    expect(replyNoticeRecipients(['chris@example.com'], 'chris@example.com')).toEqual([]);
+    expect(replyNoticeRecipients([], null)).toEqual([]);
   });
 });

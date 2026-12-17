@@ -756,3 +756,32 @@ lead flow.
   an empty box as no phone; anything typed must still be a ten-digit number. With no phone the
   lead is reached by email whatever was ticked (`manualPreferredContact`). The website form is
   unchanged: a phone is needed there.
+
+### A conversation on each suggestion (Chris, 2026-12-16)
+
+Chris: answer a suggestion in the app, "like we do with EnviroLink", not in Teams. Before this
+the only answer was one line written when an admin marked it done: no picture, no answering
+without closing, no answering back, and the person who sent it was not told.
+
+- **Replies.** `suggestion_replies` (migration `drizzle/0021_suggestion_replies.sql`, hand-applied
+  before the deploy). Anyone signed in replies under a suggestion: words, one picture (picked or
+  pasted), or both (`checkReply`). Posted to `app/admin/suggestions/reply/route.ts`, a route and
+  not a server action because of the picture's size. The picture is read through
+  `/admin/suggestions/reply-picture/<reply id>`.
+- **Mark done** is a second button on the same box, for an admin on an open one: it sends what is
+  typed, if anything, and closes it. With nothing typed it only closes. `suggestions.reply` is the
+  one line the first version wrote: still shown on old rows, never written now.
+- **New to the person who sent it.** A reply from someone else is new to the suggestion's author
+  until the Suggestions page has been on their screen (`unseenReplies`, `suggestions.author_seen_at`).
+  The Suggestions tab carries the number (`app/admin/SuggestionsLink.tsx`, asked from
+  `/admin/suggestions/unseen` on every page change, because the admin layout is not drawn again
+  between pages). The stamp is sent by the page once shown (`SeenStamp` → `/admin/suggestions/seen`),
+  not while the page is drawn: a page fetched ahead of a click must not clear it. A done suggestion
+  stays on its author's Open list while it has an unread answer (`showsIn`).
+- **Email.** A reply is mailed to `SUGGESTION_NOTIFY_EMAILS` (the people who look after the hub),
+  never to the one who wrote it (`replyNoticeRecipients`). The author is NOT emailed, on purpose:
+  the hub has one address per person and Jim Malone asked for no GoFlyTexas mail at his.
+- Checked by posting real replies on a local copy with a stand-in mail server and local picture
+  storage (`~/scripts/el-gate/gft1216/local_replies_check.py`, 36 checks). The three client
+  pieces (reply box, tab number, seen stamp) are not covered by that: check them in the browser
+  after the deploy.

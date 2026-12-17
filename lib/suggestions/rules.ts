@@ -6,7 +6,6 @@
 export type SuggestionKind = 'suggestion' | 'bug';
 
 export const BODY_MAX = 2000;
-export const REPLY_MAX = 1000;
 export const MAX_PICTURE_BYTES = 12 * 1024 * 1024;
 export const PICTURE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,.heic,.heif';
 
@@ -22,11 +21,6 @@ export function checkBody(v: unknown): { ok: true; body: string } | { ok: false;
   if (body.length < 3) return { ok: false, error: 'Write what you want changed, or what went wrong.' };
   if (body.length > BODY_MAX) return { ok: false, error: `That is over ${BODY_MAX} characters. Shorten it a little.` };
   return { ok: true, body };
-}
-
-export function cleanReply(v: unknown): string | null {
-  const reply = typeof v === 'string' ? v.trim().slice(0, REPLY_MAX) : '';
-  return reply || null;
 }
 
 const PICTURE_TYPES: Record<string, string> = {
@@ -76,4 +70,46 @@ export type SuggestionView = 'open' | 'all';
 
 export function parseView(v: string | string[] | undefined): SuggestionView {
   return v === 'all' ? 'all' : 'open';
+}
+
+// ---- The conversation on a suggestion (0021) ------------------------------------------------
+
+export const REPLY_BODY_MAX = 2000;
+
+/** A reply is words, a picture, or both. */
+export function checkReply(v: unknown, hasPicture: boolean): { ok: true; body: string } | { ok: false; error: string } {
+  const body = typeof v === 'string' ? v.trim() : '';
+  if (!body && !hasPicture) return { ok: false, error: 'Write a reply, or add a picture.' };
+  if (body.length > REPLY_BODY_MAX) return { ok: false, error: `That is over ${REPLY_BODY_MAX} characters. Shorten it a little.` };
+  return { ok: true, body };
+}
+
+/**
+ * The replies that are new to the person looking: only on a suggestion they sent, written
+ * by someone else, after they last looked at the page. Nobody else has "new" replies; the
+ * people who look after the hub are told by email (`replyNoticeRecipients`).
+ */
+export function unseenReplies<T extends { authorId: string | null; createdAt: Date }>(
+  suggestion: { authorId: string | null; authorSeenAt: Date | null },
+  replies: readonly T[],
+  viewerId: string | null,
+): T[] {
+  if (!viewerId || suggestion.authorId !== viewerId) return [];
+  const seen = suggestion.authorSeenAt?.getTime() ?? null;
+  return replies.filter((r) => r.authorId !== viewerId && (seen === null || r.createdAt.getTime() > seen));
+}
+
+/** "Open" also keeps a done one on the list while it has an answer its sender has not read. */
+export function showsIn(view: SuggestionView, status: 'open' | 'done', unseen: number): boolean {
+  return view === 'all' || status === 'open' || unseen > 0;
+}
+
+/**
+ * Who a reply is mailed to: the people who look after the hub, never the one who wrote it.
+ * The person who sent the suggestion is told in the app (the mark on the Suggestions tab),
+ * not by email: the hub has one address per person, and not everyone wants hub mail there.
+ */
+export function replyNoticeRecipients(keepers: readonly string[], replierEmail: string | null | undefined): string[] {
+  const me = (replierEmail ?? '').trim().toLowerCase();
+  return keepers.filter((k) => k.trim().toLowerCase() !== me);
 }
