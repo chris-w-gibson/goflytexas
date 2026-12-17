@@ -10,6 +10,7 @@ import {
   type Knowledge,
   type KnowledgeSource,
 } from '@/lib/botKnowledgeRules';
+import { clearKnowledgeCache, readKnowledgeCache, writeKnowledgeCache } from '@/lib/knowledgeCache';
 
 export { formatKnowledgeText, MAX_EXTRACTED_BYTES, NO_KNOWLEDGE_FALLBACK };
 /** Max upload size accepted before extraction (PDFs compress text well). */
@@ -153,28 +154,28 @@ export async function getActiveKnowledge(): Promise<Knowledge[]> {
 }
 
 const KNOWLEDGE_CACHE_MS = 60 * 1000;
-let knowledgeCache: { at: number; block: Anthropic.TextBlockParam } | null = null;
 
 /** Call after any bot_documents change so the next turn sees it immediately. */
 export function invalidateKnowledgeCache(): void {
-  knowledgeCache = null;
+  clearKnowledgeCache();
 }
 
 /**
  * The system block that carries the prompt-cache breakpoint. Identical content
  * for every request until a document changes — keep it byte-stable.
- * Cached in-process for 60 s: the voice agent calls this on every spoken turn
- * and the Postgres round trip was pure added latency.
+ * Kept for 60 s (`lib/knowledgeCache.ts`, one copy for the whole server): the voice
+ * agent calls this on every spoken turn and the Postgres round trip was pure added latency.
  */
 export async function buildKnowledgeBlock(): Promise<Anthropic.TextBlockParam> {
   const now = Date.now();
-  if (knowledgeCache && now - knowledgeCache.at < KNOWLEDGE_CACHE_MS) return knowledgeCache.block;
+  const kept = readKnowledgeCache<Anthropic.TextBlockParam>(now, KNOWLEDGE_CACHE_MS);
+  if (kept) return kept;
   const docs = await getActiveKnowledge();
   const block: Anthropic.TextBlockParam = {
     type: 'text',
     text: `Reference documents:\n\n${formatKnowledgeText(docs)}`,
     cache_control: { type: 'ephemeral' },
   };
-  knowledgeCache = { at: now, block };
+  writeKnowledgeCache(now, block);
   return block;
 }
