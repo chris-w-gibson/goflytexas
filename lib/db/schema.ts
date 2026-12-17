@@ -10,6 +10,7 @@ import {
   date,
   primaryKey,
   bigint,
+  index,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import type { RingThroughState } from '../voice/ringThrough';
@@ -347,6 +348,29 @@ export const suggestions = pgTable('suggestions', {
   closedByName: text('closed_by_name'),
   closedAt: timestamp('closed_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  // 0021: when the person who sent it last looked at the page. A reply from someone
+  // else after that is new to them.
+  authorSeenAt: timestamp('author_seen_at', { withTimezone: true }),
 });
 
 export type Suggestion = typeof suggestions.$inferSelect;
+
+// 0021: the conversation on a suggestion. One optional picture per turn.
+export const suggestionReplies = pgTable(
+  'suggestion_replies',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    suggestionId: uuid('suggestion_id')
+      .notNull()
+      .references(() => suggestions.id, { onDelete: 'cascade' }),
+    authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
+    authorName: text('author_name').notNull(),
+    body: text('body').notNull().default(''),
+    pictureKey: text('picture_key'),
+    pictureType: text('picture_type'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => ({ bySuggestion: index('suggestion_replies_suggestion_idx').on(t.suggestionId, t.createdAt) }),
+);
+
+export type SuggestionReply = typeof suggestionReplies.$inferSelect;

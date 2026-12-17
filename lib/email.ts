@@ -6,6 +6,7 @@ import { flightInterestLabel } from '@/lib/constants';
 import { leadRecipients, type LeadOwner } from './rotation';
 import { callbackOn } from './voice/callback';
 import { showPhone } from './voice/phone';
+import { replyNoticeRecipients } from './suggestions/rules';
 
 const FROM_DEFAULT = 'GoFlyTexas <info@goflytexas.com>';
 const ADMIN_DEFAULT = 'info@goflytexas.com';
@@ -602,4 +603,38 @@ export async function sendSuggestionNotice(s: {
       ${s.hasPicture ? '<p style="margin:0 0 16px;color:#6b7280;">A picture is attached to it in the hub.</p>' : ''}
       <p><a href="${SITE_URL}/admin/suggestions" style="color:#0c2340;font-weight:700;">Open Suggestions</a></p>`),
   });
+}
+
+/**
+ * A reply in the conversation on a suggestion, mailed to the people who look after the hub,
+ * never to the one who wrote it. The person who sent the suggestion is told in the app (the
+ * mark on the Suggestions tab), not by email.
+ */
+export async function sendSuggestionReplyNotice(r: {
+  kind: 'suggestion' | 'bug';
+  suggestionBody: string;
+  suggestionAuthor: string;
+  replyBody: string;
+  replyAuthor: string;
+  replierEmail: string | null;
+  hasPicture: boolean;
+  done: boolean;
+}): Promise<void> {
+  const to = replyNoticeRecipients(suggestionRecipients(), r.replierEmail);
+  if (to.length === 0) return;
+  const label = r.kind === 'bug' ? 'bug' : 'suggestion';
+  const first = r.suggestionBody.split('\n')[0].slice(0, 60);
+  const { error } = await getResend().emails.send({
+    from: fromAddress(),
+    to,
+    subject: `GoFlyTexas hub · ${r.replyAuthor} replied on ${r.suggestionAuthor}'s ${label}: ${first}`,
+    html: wrap(`
+      <p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#0c2340;font-weight:700;">Reply from ${escape(r.replyAuthor)}${r.done ? ' · marked done' : ''}</p>
+      ${r.replyBody ? `<p style="white-space:pre-wrap;margin:0 0 16px;">${escape(r.replyBody)}</p>` : ''}
+      ${r.hasPicture ? '<p style="margin:0 0 16px;color:#6b7280;">A picture is attached to it in the hub.</p>' : ''}
+      <p style="margin:0 0 4px;font-size:12px;color:#6b7280;">On the ${label} from ${escape(r.suggestionAuthor)}:</p>
+      <p style="white-space:pre-wrap;margin:0 0 16px;color:#6b7280;border-left:3px solid #e5e7eb;padding-left:10px;">${escape(r.suggestionBody.slice(0, 600))}</p>
+      <p><a href="${SITE_URL}/admin/suggestions?view=all" style="color:#0c2340;font-weight:700;">Open Suggestions</a></p>`),
+  });
+  throwIfError(error);
 }
