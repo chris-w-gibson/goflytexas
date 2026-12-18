@@ -118,6 +118,8 @@ export type RingThroughState = {
   /** The Twilio call to the person being rung. */
   legSid: string | null;
   callerName: string | null;
+  /** One sentence on what the call is about, read to the person who picks up (Jim 2026-12-16). */
+  summary?: string | null;
   startedAt: string;
   answeredUserId?: string | null;
   answeredName?: string | null;
@@ -154,6 +156,8 @@ export function chooseRingPlan(
 export function firstRing(i: {
   plan: RingPerson[];
   callerName: string | null;
+  /** What the call is about, already made fit to read out (`spokenSummary`). */
+  summary?: string | null;
   controlUrl: string | null;
   now: Date;
   /** True when the ring started without the caller asking (every-call mode). */
@@ -165,6 +169,7 @@ export function firstRing(i: {
     plan: i.plan,
     legSid: null,
     callerName: i.callerName,
+    ...(i.summary ? { summary: i.summary } : {}),
     startedAt: i.now.toISOString(),
     controlUrl: i.controlUrl,
     ...(i.unasked ? { unasked: true } : {}),
@@ -295,13 +300,18 @@ export function ringThroughPageWords(i: {
 export const REACH_TEAM_TOOL = {
   name: 'reach_team',
   description:
-    'Start ringing a GoFlyTexas team member so the caller can be put through to a person right now. Use it only when the call details say reaching a person is possible, only when the caller has asked to speak to a person now (never for a caller who asked for a call back), and at most once per call. It returns nothing: say one short sentence telling the caller you are trying to reach someone, and keep helping.',
+    'Start ringing a GoFlyTexas team member so the caller can be put through to a person right now. Use it only when the call details say reaching a person is possible, only when the caller has asked to speak to a person now (never for a caller who asked for a call back), and at most once per call. It returns nothing: in the same reply tell the caller you will try to put them in touch with someone on the team right now and that you can keep going with their questions while you wait to see if someone picks up, then keep helping.',
   input_schema: {
     type: 'object' as const,
     properties: {
       caller_name: {
         type: 'string',
         description: "The caller's first and last name as they gave it, or an empty string if they have not given one.",
+      },
+      summary: {
+        type: 'string',
+        description:
+          'One plain sentence, 25 words at most, read aloud to the team member before they take the call: what the caller wants and what has been covered so far. Do not put the caller\'s name or phone number in it. Example: "Asking what it costs to go from zero to commercial pilot; I gave the private pilot estimate and they want to talk it through."',
       },
     },
     required: [],
@@ -323,7 +333,8 @@ export function reachTeamTool(when: RingThroughWhen) {
 }
 
 /** Said when the assistant started the ring without saying anything itself. */
-export const REACHING_LINE = 'Let me try to reach someone for you. I can keep helping while I do.';
+export const REACHING_LINE =
+  "I'll try to put you in touch with someone on our team right now. While I wait to see if someone picks up, I can keep going with your questions.";
 
 /** The same, when the caller did not ask: the ring started on its own. */
 export const REACHING_LINE_EVERY_CALL =
@@ -352,7 +363,7 @@ export const NOT_REACHING_LINE = 'Thanks. What can I help you with today?';
  * not about a call back.
  */
 export function claimsToBeReaching(text: string): boolean {
-  const DOING = /\b(i'm|i am|i'll|i will|let me)\b[^.!?]*?\b(try(ing)? to (reach|get|connect)|getting|get|reaching|reach|connecting|connect)\b/i;
+  const DOING = /\b(i'm|i am|i'll|i will|let me)\b[^.!?]*?\b(try(ing)? to (reach|get|connect|put)|getting|get|reaching|reach|connecting|connect|put(ting)? you (in (touch|contact)|through))\b/i;
   const WHO = /\b(someone|somebody|a person|an instructor|one of (our|the) (instructors|team)|(a|the) team member|the team|the front desk)\b/i;
   const NOT = /\bcall(s|ing)?\b[^.!?]*\bback\b|\bcallback\b|\bgive you a call\b|\bstill\b|\bcould(n't| not)\b|\bwas(n't| not)\b/i;
   return text
@@ -401,10 +412,17 @@ export type RingNoteView =
  * - A caller who wanted to buy a gift certificate, and two who asked only for a call back,
  *   had cells rung for them. A booking or a purchase now gets the choice (a call back, or
  *   someone on the line now) and rings only on "now"; a request for a call back rings nobody.
+ *
+ * 2026-12-17 (Jim: tell the caller it will try to put them in contact with someone, start
+ * ringing right then, and say it can go on with the discussion while waiting): only the
+ * sentence on what to say when the tool is used changed. Two fuller versions were tried and
+ * dropped: with more words in that rule the model rang for a caller who only wanted to book
+ * in 2 of 4 runs of `scripts/voice-assistant-first-check.ts`, and with the instruction as its
+ * own last paragraph in 4 of 4. Run both check scripts four times after any change here.
  */
 const AVAILABLE_NOTE = [
   '[Reaching a person is possible on this call.',
-  'WHO HAS ASKED FOR A PERSON: a caller who asks to speak or talk to a person, a human, somebody, someone on the team, a representative, an operator, the front desk or an instructor, in any words, even one or two ("Front desk.", "Representative."), and about anything, booking included ("I want to speak to someone about scheduling"). Do not offer them a callback or a choice. What you do next depends on the name. You already have a name, first name is enough: use the reach_team tool now. You have no name and have not asked for it on this call: ask for it, and do not use the tool yet. You have no name and your previous message already asked for it: do not ask again; use the reach_team tool now, with the name if this reply gave one and with an empty name if it did not. Use the tool once per call. When you use it, tell them in one short sentence that you are trying to reach someone and can keep helping while you do; never say you are trying to reach someone on a turn where you did not use the tool. Never promise that someone will pick up.',
+  'WHO HAS ASKED FOR A PERSON: a caller who asks to speak or talk to a person, a human, somebody, someone on the team, a representative, an operator, the front desk or an instructor, in any words, even one or two ("Front desk.", "Representative."), and about anything, booking included ("I want to speak to someone about scheduling"). Do not offer them a callback or a choice. What you do next depends on the name. You already have a name, first name is enough: use the reach_team tool now. You have no name and have not asked for it on this call: ask for it, and do not use the tool yet. You have no name and your previous message already asked for it: do not ask again; use the reach_team tool now, with the name if this reply gave one and with an empty name if it did not. Use the tool once per call. When you use it, tell them in your own short words that you will try to put them in touch with someone on the team right now, and that you can keep going with their questions while you wait to see if someone picks up; never say you are trying to reach someone on a turn where you did not use the tool. Never promise that someone will pick up.',
   'WHO HAS NOT: a caller who wants to book, schedule, buy or pay for something, a gift certificate included, has not asked for a person. Tell them an instructor takes care of that and offer the choice, one time, in one sentence: an instructor can call them back, or you can try to get someone on the line right now. Use reach_team only if they choose now; if they choose the call back, confirm the number and do not use reach_team.',
   'A caller who asks for a call back, or to leave a name or a message for someone to call, wants a call back and nothing else: confirm the number, and do not use reach_team on this turn, even if they asked for a person earlier in the call.',
   'Do not bring up reaching a person in any other case.]',
@@ -428,7 +446,7 @@ export function ringThroughNote(view: RingNoteView, when: RingThroughWhen = 'ask
   }
   const s = view.state;
   if (s.state === 'ringing') {
-    return '[You are trying to reach a team member and their phone is ringing right now. Do not use reach_team again. Keep helping the caller and do not end the call unless they want to go. If they ask, say you are still trying.]';
+    return '[You are trying to reach a team member and their phone is ringing right now. Do not use reach_team again. Keep the conversation going: answer what the caller asks, and if they have nothing to ask, offer one thing they may want to know about what they called for. Do not end the call unless they want to go. If they ask, say you are still trying.]';
   }
   if (s.toldCaller) {
     return when === 'every_call'
@@ -453,6 +471,32 @@ export function spokenName(raw: unknown): string | null {
   return clean.length >= 2 ? clean : null;
 }
 
+/** The summary is read in five to ten seconds (Jim: "a brief summary (5-10 second)"): about 25 words. */
+export const SUMMARY_MAX_CHARS = 170;
+
+/**
+ * What the assistant wrote about the call, made fit to read to a team member: plain
+ * characters only, one or two sentences, cut at a word when it runs long. Null when
+ * there is nothing worth reading.
+ */
+export function spokenSummary(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  let clean = raw
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[^A-Za-z0-9\u00C0-\u024F\s'.,;:$%/-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (clean.length < 8) return null;
+  if (clean.length > SUMMARY_MAX_CHARS) {
+    const cut = clean.slice(0, SUMMARY_MAX_CHARS);
+    const sentenceEnd = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('; '));
+    const wordEnd = cut.lastIndexOf(' ');
+    clean = sentenceEnd > 60 ? cut.slice(0, sentenceEnd) : wordEnd > 60 ? cut.slice(0, wordEnd) : cut;
+  }
+  clean = clean.replace(/[\s,;:/-]+$/, '');
+  return /[.!?]$/.test(clean) ? clean : `${clean}.`;
+}
+
 /** The control address must be the assistant platform's own, over https. */
 export function trustedControlUrl(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -466,13 +510,17 @@ export function trustedControlUrl(raw: unknown): string | null {
 
 // ---------------------------------------------------------------- the person's side
 
-/** What the person hears when they pick up (Jim: "I have a GoFly Texas call on the phone for you. Her name is Susie Johnson."). */
-export function ringThroughWhisperLine(callerName: string | null, fromE164: string | null): string {
+/**
+ * What the person hears when they pick up (Jim 11/27: "I have a GoFly Texas call on the phone
+ * for you. Her name is Susie Johnson."; 12/16: "a brief summary (5-10 second) about what has
+ * been discussed and what their name is prior to connection"). Who, then what it is about,
+ * then the key to press. A 1 pressed while it is still being read takes the call.
+ */
+export function ringThroughWhisperLine(callerName: string | null, fromE164: string | null, summary?: string | null): string {
   const name = spokenName(callerName);
-  if (name) return `GoFlyTexas call for you from ${name}. Press 1 to take the call.`;
-  const spoken = formatSpoken(fromE164);
-  if (!spoken) return 'GoFlyTexas call for you. Press 1 to take the call.';
-  return `GoFlyTexas call for you from ${spoken}. Press 1 to take the call.`;
+  const who = name ?? formatSpoken(fromE164);
+  const about = spokenSummary(summary);
+  return [`GoFlyTexas call for you${who ? ` from ${who}` : ''}.`, about, 'Press 1 to take the call.'].filter(Boolean).join(' ');
 }
 
 /** Both sides of the call meet in a room named after the caller's call. */
