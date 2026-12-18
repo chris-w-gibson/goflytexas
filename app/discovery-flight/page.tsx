@@ -20,8 +20,8 @@ import {
 
 const price = formattedDiscoveryPrice();
 const duration = formattedDiscoveryDuration();
-const passengerPrice =
-  DISCOVERY_FLIGHT.passengerPrice === null ? null : `$${DISCOVERY_FLIGHT.passengerPrice}`;
+const withPassengerPrice =
+  DISCOVERY_FLIGHT.withPassengerPrice === null ? null : `$${DISCOVERY_FLIGHT.withPassengerPrice}`;
 
 export const metadata: Metadata = {
   title: price
@@ -82,8 +82,8 @@ const faqs: { q: string; a: string }[] = [
   },
   {
     q: 'Can I bring someone with me?',
-    a: passengerPrice
-      ? `Family and friends are welcome at the airport, and one additional passenger can usually ride along in the back seat for ${passengerPrice}, weight and weather permitting — mention it when you book.`
+    a: withPassengerPrice
+      ? `Family and friends are welcome at the airport, and one additional passenger can usually ride along in the back seat, weight and weather permitting. With a passenger the flight is ${withPassengerPrice} in total — mention it when you book.`
       : 'Family and friends are welcome at the airport, and one additional passenger can usually ride along in the back seat, weight and weather permitting — mention it when you book.',
   },
   {
@@ -350,8 +350,8 @@ export default function DiscoveryFlightPage() {
               <ul className="space-y-4 mb-8">
                 {[
                   price ? `${price} for the flight — the same as any discovery flight.` : null,
-                  passengerPrice
-                    ? `One adult can usually ride along in the back seat for ${passengerPrice}.`
+                  withPassengerPrice
+                    ? `One adult can usually ride along in the back seat: ${withPassengerPrice} in total with a passenger.`
                     : null,
                   'Gift certificates are available if it is a surprise.',
                   'Tell us their age when you call and we will talk through whether they are ready for the left seat.',

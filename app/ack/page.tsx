@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import {
   addLeadNote,
   archiveLead,
+  deleteLead,
   getLeadByContactToken,
   markContactedByToken,
   setFollowUp,
@@ -49,8 +50,12 @@ import {
 // Jim 2026-12-16 (Suggestions): a "junk" answer, which archives the lead and gives
 // the turn back to whoever it went to; and, once the touch is saved, the status box
 // from the lead sheet (set status, archive), so a booking can be marked without
-// signing in. Deleting stays on the lead sheet, behind the sign-in. Every button
-// here is a POST, so a mail scanner opening the link changes nothing.
+// signing in. Every button here is a POST, so a mail scanner opening the link
+// changes nothing.
+//
+// 2026-12-17 (Jim was asked in the Suggestions tab whether Delete belongs here too;
+// Chris: yes): Delete sits beside Archive and on a junk lead, behind the same tick
+// the lead sheet asks for. It gives no turn back: the junk answer does that.
 export const dynamic = 'force-dynamic';
 export const metadata = { robots: { index: false, follow: false } };
 
@@ -145,6 +150,43 @@ async function notJunkAction(formData: FormData) {
   redirect(`${pageFor(token)}&done=not-junk`);
 }
 
+/** "Delete": gone for good, with its notes. The same tick the lead sheet asks for; no turn comes back. */
+async function deleteAction(formData: FormData) {
+  'use server';
+  const token = String(formData.get('token') ?? '');
+  const lead = token ? await getLeadByContactToken(token) : undefined;
+  if (!lead) return;
+  if (formData.get('confirm') !== 'on') redirect(`${pageFor(token)}&done=delete-unticked`);
+  await deleteLead(lead.id);
+  // The page asks for no sign-in, so this line is the only record of where the delete came from.
+  console.log(`[ack] lead ${lead.id} deleted from the email page`);
+  revalidateLeads();
+  redirect('/ack?done=deleted');
+}
+
+function DeleteForm({ token, why }: { token: string; why: string }) {
+  return (
+    <form
+      action={deleteAction}
+      data-testid="ack-delete"
+      className="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-200"
+    >
+      <input type="hidden" name="token" value={token} />
+      <label className="flex items-center gap-2 text-sm text-slate-700">
+        <input type="checkbox" name="confirm" required className="h-4 w-4 rounded border-slate-300" />
+        Yes, delete this lead for good
+      </label>
+      <button
+        type="submit"
+        className="border border-red-600 text-red-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-red-50"
+      >
+        Delete
+      </button>
+      <span className="text-xs text-slate-500">{why}</span>
+    </form>
+  );
+}
+
 export default async function AckPage({
   searchParams,
 }: {
@@ -152,6 +194,20 @@ export default async function AckPage({
 }) {
   const token = searchParams?.token;
   const lead = token ? await getLeadByContactToken(token).catch(() => undefined) : undefined;
+
+  if (!lead && searchParams?.done === 'deleted') {
+    return (
+      <Layout>
+        <h1 className="text-2xl font-bold mb-2" data-testid="ack-deleted">
+          Lead deleted
+        </h1>
+        <p className="text-slate-600">
+          The lead and its notes are gone for good. The link in that email no longer opens anything. The rest are
+          in the <Link href="/admin/leads" className="text-sky-700 hover:underline">admin console</Link>.
+        </p>
+      </Layout>
+    );
+  }
 
   if (!lead) {
     return (
@@ -219,6 +275,12 @@ export default async function AckPage({
           </button>
           <span className="text-xs text-slate-500">Marked by mistake? This puts the lead back on the working list.</span>
         </form>
+        <div className="mt-4">
+          <DeleteForm
+            token={lead.contactToken}
+            why="Takes it out of the archive too, with its notes. It cannot be brought back."
+          />
+        </div>
       </Layout>
     );
   }
@@ -298,6 +360,10 @@ export default async function AckPage({
                 : 'Settled: off the working list and out of the follow-ups.'}
             </span>
           </form>
+          <DeleteForm
+            token={lead.contactToken}
+            why="For a fake or test lead. Its notes go with it and it cannot be brought back. Someone selling something? Use the junk answer below: that gives the turn back."
+          />
         </section>
       ) : null}
       <h1 className="text-2xl font-bold mb-1">Reached out to {lead.name}?</h1>

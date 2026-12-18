@@ -25,3 +25,20 @@ describe('published rates stay in step with the bot knowledge doc', () => {
     expect(doc).toContain('about $173 per hour');
   });
 });
+
+describe('the discovery flight price stays in step with the bot knowledge doc (Jim 2026-12-17)', () => {
+  it('the doc gives the price alone and the total with one passenger', async () => {
+    const { DISCOVERY_FLIGHT } = await import('../constants');
+    expect(DISCOVERY_FLIGHT.price).toBe(250);
+    expect(DISCOVERY_FLIGHT.withPassengerPrice).toBe(300);
+    expect(doc).toContain(`will not exceed ${usd(DISCOVERY_FLIGHT.price!)}`);
+    expect(doc).toContain(`With one\n  passenger along the total is ${usd(DISCOVERY_FLIGHT.withPassengerPrice!)}`);
+  });
+
+  it('the old ride-along fee is written nowhere a visitor or the assistant reads', () => {
+    for (const file of ['app/discovery-flight/page.tsx', 'app/facts/page.tsx']) {
+      expect(readFileSync(file, 'utf8')).not.toMatch(/passengerPrice\b(?<!withPassengerPrice)/);
+    }
+    expect(doc).not.toContain('ride along for $75');
+  });
+});

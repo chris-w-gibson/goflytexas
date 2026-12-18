@@ -44,8 +44,8 @@ and can change; say "current rate" rather than promising a price forever.
 - Approximately 60 minutes of flight time in a Cessna 172, plus preflight and
   postflight briefings with your instructor.
 - Cost: the total cost of the discovery flight experience will not exceed $250
-  (aircraft, instructor and briefings together, current rate). An additional
-  passenger can ride along for $75. No experience, no membership and no payment
+  (aircraft, instructor and briefings together, current rate). With one
+  passenger along the total is $300. No experience, no membership and no payment
   online — we confirm the day, time and price by phone.
 - The flight is logged as dual instruction, so the time counts toward a pilot
   certificate if you continue.

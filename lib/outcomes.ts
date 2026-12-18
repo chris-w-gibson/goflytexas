@@ -113,6 +113,11 @@ const DONE = {
   'not-junk': { tone: 'ok', text: 'Saved. The junk mark is off and the lead is back on the working list.' },
   'junk-already': { tone: 'ok', text: 'This lead was already marked as junk. Nothing changed.' },
   'bad-status': { tone: 'bad', text: 'Not saved. That was not a status.' },
+  deleted: { tone: 'ok', text: 'Deleted. The lead and its notes are gone for good.' },
+  'delete-unticked': {
+    tone: 'bad',
+    text: 'Not deleted. Tick "Yes, delete this lead for good" first: a deleted lead cannot be brought back.',
+  },
 } as const satisfies Record<string, AckDone>;
 
 export type AckDoneCode = keyof typeof DONE;
