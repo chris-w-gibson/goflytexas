@@ -700,8 +700,9 @@ through to a person. What went wrong, and what changed:
   is what Abby White told a caller on 12/14 (Chris: take Abby as the source; Jim asked in Teams
   to confirm). The file in the repo is not read at run time: the database row is, so a change to
   one must be made to the other.
-- Open with Jim: Abby quoted the round-gauge rate as $170 an hour. `lib/rates.ts`, the website
-  and the block-time credit all say $180, last reviewed by Jim on 12/1, so it was left at $180.
+- Abby quoted the round-gauge rate as $170 an hour. `lib/rates.ts`, the website and the
+  block-time credit all say $180. **Jim, through Chris, 12/17: $180 is right**, and so are the
+  renter's insurance figure ($80,000) and the broker.
 
 ## Jim's three suggestions (Suggestions tab, 2026-12-16)
 
@@ -734,7 +735,7 @@ lead flow.
   reached before), `/ack` shows Set status (`STATUS_LABELS`: New, Contacted, Converted (booked))
   and Archive / Unarchive, each a POST behind the lead's contact token, each answering with a
   line (`ackDone`, `?done=<code>`). Mark contacted is what saving the page already does. Delete
-  was left off on purpose.
+  was left off at first and added on 12/17 (see "Delete on the email page" below).
 - **"+ Add lead" can give the lead to someone on the On call list.** "Who gets this lead?"
   defaults to "Me"; rules in `lib/manualLead.ts` (`giveToChoice` refuses an id that is not on
   the list). Given to someone else: a note says who typed it and who got it, and that person
@@ -808,3 +809,11 @@ Trent: "Can we add in a reminder for a follow up in this screen", with a picture
 - It does not log a touch: status, first response and last contacted are left alone. The lead gets a line ("Follow-up reminder: Fri, Dec 18, 2:00 PM" or "Follow-up reminder cleared.").
 - The page comes back at `?remind=set|moved|cleared|empty|bad#actions` and says what happened (`remindDoneWords`).
 - The Follow up row's link is now two: "Set a reminder" (jumps to the box) and "Log a touch" (the email page, as before).
+
+## Delete on the email page, and the passenger price (2026-12-17)
+
+- **Delete on `/ack`.** Jim was asked in the Suggestions tab whether Delete belongs on the page the lead email opens; Chris: yes. It sits under Archive in the status box (so only once the lead has been reached) and under "Not junk" on a junk lead (`DeleteForm`, `deleteAction` in `app/ack/page.tsx`). Same tick as the lead sheet ("Yes, delete this lead for good"); without it the page comes back with "Not deleted. …". The lead is found by its contact token, never by an id from the form. After a delete the address is `/ack?done=deleted`, with no token, and says "Lead deleted"; the link in the old email then reads "Link not recognised".
+- **Delete gives no turn back**, here or on the lead sheet. A junk lead's turn comes back when it is marked junk, and deleting it afterwards leaves that turn in place.
+- The page asks for no sign-in, so nothing records who pressed it: the server log line `[ack] lead <id> deleted from the email page` is the only trace. Anyone holding a lead email can delete that one lead.
+- Checked by posting the real form on a local copy, no browser (`~/scripts/el-gate/gft1217/local_ack_delete_check.py`, 24 checks, which also reads the price off the two pages).
+- **Discovery flight with a passenger: $300 in total** (`DISCOVERY_FLIGHT.withPassengerPrice`). Jim's typed note in Bot Knowledge, 12/17: "A discovery flight price is $250. If they bring a passenger it is $300." It replaces the $75 ride-along fee (`passengerPrice`, from his 8/27 pricing document), which he withdrew on 12/16. The flight alone is still $250. Changed together: `lib/constants.ts`, the discovery flight page (FAQ, its search data, the gift section), `/facts`, and `docs/bot-knowledge/rates-and-block-time.md`; the matching `bot_documents` row on production has to be changed by hand from Open and edit, because the file in the repo is not read at run time. `lib/__tests__/rates.test.ts` holds the page, the constant and the document together.

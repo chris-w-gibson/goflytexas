@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import {
   JUNK_OUTCOME,
@@ -105,5 +107,21 @@ describe('the status box on the reached-out page', () => {
     expect(ackDone('bad-status')?.tone).toBe('bad');
     expect(ackDone('toString')).toBeNull();
     expect(ackDone(undefined)).toBeNull();
+  });
+
+  it('says a lead was deleted, and says why one was not', () => {
+    expect(ackDone('deleted')).toEqual({ tone: 'ok', text: 'Deleted. The lead and its notes are gone for good.' });
+    expect(ackDone('delete-unticked')?.tone).toBe('bad');
+    expect(ackDone('delete-unticked')?.text).toContain('cannot be brought back');
+  });
+
+  it('deletes only after the tick has been checked, and finds the lead by its own token', () => {
+    const page = readFileSync(join(__dirname, '../../app/ack/page.tsx'), 'utf-8');
+    const action = page.slice(page.indexOf('async function deleteAction'), page.indexOf('function DeleteForm'));
+    const tick = action.indexOf("formData.get('confirm') !== 'on'");
+    expect(tick).toBeGreaterThan(-1);
+    expect(action.indexOf('await deleteLead(')).toBeGreaterThan(tick);
+    expect(action).toContain('getLeadByContactToken(token)');
+    expect(action).not.toContain("formData.get('id')");
   });
 });

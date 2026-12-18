@@ -23,7 +23,7 @@ const rows: [string, string][] = [
   ['Hours', 'Office 8am–5pm daily; flights by appointment, seven days a week'],
   ['Website', 'https://www.goflytexas.com'],
   ['Aircraft', `Cessna 172 fleet — glass-panel and traditional round-gauge instrument panels`],
-  ['Discovery flight', price ? `${price} all-in (aircraft, instructor, briefings), about ${DISCOVERY_FLIGHT.durationMinutes} minutes of flight time; extra passenger ${DISCOVERY_FLIGHT.passengerPrice ? usd(DISCOVERY_FLIGHT.passengerPrice) : 'ask'}` : 'call for current pricing'],
+  ['Discovery flight', price ? `${price} all-in (aircraft, instructor, briefings), about ${DISCOVERY_FLIGHT.durationMinutes} minutes of flight time; ${DISCOVERY_FLIGHT.withPassengerPrice ? `${usd(DISCOVERY_FLIGHT.withPassengerPrice)} in total with one passenger` : 'ask about bringing a passenger'}` : 'call for current pricing'],
   ['Aircraft rental (wet, fuel included)', `${usd(RATES.roundGaugeHourly)}/hr round gauge · ${usd(RATES.glassPanelHourly)}/hr glass panel`],
   ['Instructor', `${usd(RATES.cfiHourly)}/hr (two-hour minimum) · ${usd(RATES.cfiAdvancedHourly)}/hr instrument and commercial`],
   ['Block time', `${usd(RATES.blockPrice)} = ${RATES.blockHours} hours (10 + 1 bonus); ${usd(RATES.roundGaugeBlockCredit)}/hr credit on round-gauge aircraft; larger blocks below ${usd(150)}/hr`],

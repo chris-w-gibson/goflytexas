@@ -24,15 +24,19 @@ export const CONTACT = {
 export const DISCOVERY_FLIGHT: {
   price: number | null;
   durationMinutes: number | null;
-  /** Ride-along fee for one additional passenger (Jim's pricing doc, 8/27). */
-  passengerPrice: number | null;
+  /**
+   * The whole price with one passenger along (Jim's typed note, 2026-12-17: "A discovery
+   * flight price is $250. If they bring a passenger it is $300."). Until then it was a $75
+   * ride-along fee on top (his pricing doc, 8/27), which he withdrew on 12/16.
+   */
+  withPassengerPrice: number | null;
   aircraft: string;
 } = {
   // Jim's rate card: the discovery flight "will not exceed $250" (bots have
   // quoted this since 8/29). Published 2026-09-05 with Chris's go-ahead.
   price: 250,
   durationMinutes: 60,
-  passengerPrice: 75,
+  withPassengerPrice: 300,
   aircraft: 'Cessna 172',
 };
 
