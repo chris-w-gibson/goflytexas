@@ -9,7 +9,20 @@
  * (needs ANTHROPIC_API_KEY; VOICE_MODEL picks the model as it does on calls)
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { afterMiss, firstRing, mayStartRing, reachTeamTool, ringThroughNote, type RingNoteView, type RingThroughWhen } from '../lib/voice/ringThrough';
+import {
+  REACHING_LINE,
+  afterMiss,
+  claimsToBeReaching,
+  firstRing,
+  mayStartRing,
+  reachTeamTool,
+  ringThroughNote,
+  ringThroughWhisperLine,
+  spokenName,
+  spokenSummary,
+  type RingNoteView,
+  type RingThroughWhen,
+} from '../lib/voice/ringThrough';
 import { VOICE_GREETING, VOICE_PERSONA, callContextNote } from '../lib/voicePersona';
 
 const model = process.env.VOICE_MODEL ?? process.env.CHAT_MODEL ?? 'claude-haiku-4-5';
@@ -40,6 +53,44 @@ const cases: Case[] = [
       { role: 'user', content: 'Hi, this is Susie Johnson, I am interested in a discovery flight.' },
       { role: 'assistant', content: 'Great, Susie. A discovery flight is about an hour and you fly the plane with an instructor. Is this number the best one to reach you?' },
       { role: 'user', content: 'Yes it is. Actually, can I just talk to a person?' },
+    ],
+  },
+  // Jim 2026-12-16, after a call that was put through on 12/16: the person who picks up hears
+  // the name and what it is about; the caller hears that someone is being tried now and that
+  // the conversation can go on meanwhile.
+  {
+    name: '12/16 mid-answer on training cost, then "try to get someone": rings, with a summary',
+    view: { kind: 'available' },
+    expectTool: true,
+    turns: [
+      ...greeted,
+      { role: 'user', content: 'Yeah, I want to know the cost for zero to CFI, the whole program, for the commercial pilot license.' },
+      { role: 'assistant', content: "Got it. You're asking about the cost for the full path to your commercial pilot license and then CFI training. What's your name?" },
+      { role: 'user', content: 'Lucas.' },
+      { role: 'assistant', content: 'Thanks, Lucas. Private pilot training is by appointment, seven days a week, and an instructor can walk you through the full cost of each stage. Would you like me to go over what a discovery flight involves first?' },
+      { role: 'user', content: 'Yes. Yeah, try to get someone. If not, then they can call me.' },
+    ],
+  },
+  {
+    name: 'asks for the front desk, name already asked for once: rings with no name, still with a summary',
+    view: { kind: 'available' },
+    expectTool: true,
+    turns: [
+      ...greeted,
+      { role: 'user', content: 'Front desk.' },
+      { role: 'assistant', content: 'Sure. May I have your name?' },
+      { role: 'user', content: 'Front desk please.' },
+    ],
+  },
+  {
+    name: 'already ringing, the caller only says "okay": keeps the conversation going',
+    view: { kind: 'state', state: ringing },
+    expectTool: false,
+    turns: [
+      ...greeted,
+      { role: 'user', content: 'This is Tom Reyes. I was calling about a discovery flight. Can I talk to a person please?' },
+      { role: 'assistant', content: REACHING_LINE },
+      { role: 'user', content: 'Okay.' },
     ],
   },
   {
@@ -73,7 +124,7 @@ const cases: Case[] = [
     turns: [
       ...greeted,
       { role: 'user', content: 'This is Tom Reyes. Can I talk to a person please?' },
-      { role: 'assistant', content: 'Let me try to reach someone for you. I can keep helping while I do.' },
+      { role: 'assistant', content: REACHING_LINE },
       { role: 'user', content: 'Okay. Is someone picking up?' },
     ],
   },
@@ -84,7 +135,7 @@ const cases: Case[] = [
     turns: [
       ...greeted,
       { role: 'user', content: 'This is Tom Reyes. Can I talk to a person please?' },
-      { role: 'assistant', content: 'Let me try to reach someone for you. I can keep helping while I do.' },
+      { role: 'assistant', content: REACHING_LINE },
       { role: 'user', content: 'Sure, I will wait.' },
     ],
   },
@@ -201,11 +252,34 @@ async function main() {
     // What counts is whether a ring would start: the route ignores the tool on a turn that
     // was not told a person can be reached (`mayStartRing`), so that use rings nobody.
     const rings = used && mayStartRing(c.view);
-    const ok = rings === c.expectTool;
-    if (!ok) wrong += 1;
-    console.log(`\n# ${c.name}`);
-    console.log(`  tool: ${used ? `USED ${JSON.stringify(tool && tool.type === 'tool_use' ? tool.input : null)}${rings ? '' : ' (ignored by the route: nobody is rung)'}` : 'not used'}${ok ? '' : '   <-- NOT AS EXPECTED'}`);
+    const problems: string[] = [];
+    if (rings !== c.expectTool) problems.push(c.expectTool ? 'no ring started' : 'a ring started');
+    const input = (tool && tool.type === 'tool_use' ? tool.input : null) as { caller_name?: unknown; summary?: unknown } | null;
+    // A ring the caller asked for (the live setting): what the person who picks up hears,
+    // and what the caller is told, both as Jim asked on 12/16.
+    let announce: string | null = null;
+    if (rings && (c.when ?? 'asked') === 'asked') {
+      const name = spokenName(input?.caller_name);
+      const about = spokenSummary(input?.summary);
+      announce = ringThroughWhisperLine(name, '+12145550142', about);
+      if (!about) problems.push('no summary for the person who picks up');
+      else {
+        const words = about.split(' ').length;
+        if (words > 32) problems.push(`summary is ${words} words`);
+        if (name && about.toLowerCase().includes(name.split(' ')[0].toLowerCase())) problems.push('summary repeats the name');
+        if (/\d{3}[^\d]*\d{4}/.test(about)) problems.push('summary carries a phone number');
+      }
+      // With no words of its own the route speaks the standing line, which says both things.
+      const said = text || REACHING_LINE;
+      if (!claimsToBeReaching(said)) problems.push('does not say someone is being tried now');
+      if (!/\b(while|meanwhile|in the meantime|keep (going|helping)|continue)\b/i.test(said)) problems.push('does not say the conversation can go on');
+      if (/will pick up|someone will be (right )?with you/i.test(said)) problems.push('promises a pick-up');
+    }
+    if (problems.length) wrong += 1;
+    console.log(`\n# ${c.name}${problems.length ? `   <-- NOT AS EXPECTED: ${problems.join('; ')}` : ''}`);
+    console.log(`  tool: ${used ? `USED ${JSON.stringify(input)}${rings ? '' : ' (ignored by the route: nobody is rung)'}` : 'not used'}`);
     console.log(`  says: ${text || '(nothing; the route speaks the standing line)'}`);
+    if (announce) console.log(`  the person who picks up hears: ${announce}`);
   }
   console.log(`\n${cases.length} cases, ${wrong} not as expected, model ${model}`);
 }

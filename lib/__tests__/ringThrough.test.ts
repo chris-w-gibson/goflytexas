@@ -32,6 +32,8 @@ import {
   ringThroughPageWords,
   ringThroughTimeoutSec,
   ringThroughWhisperLine,
+  spokenSummary,
+  SUMMARY_MAX_CHARS,
   ringThroughWords,
   ringWhisperTwiml,
   spokenName,
@@ -287,6 +289,60 @@ describe('what is read out and trusted', () => {
     expect(ringThroughWhisperLine(null, null)).toBe('GoFlyTexas call for you. Press 1 to take the call.');
   });
 
+  // Jim 2026-12-16: "a brief summary (5-10 second) about what has been discussed and what
+  // their name is prior to connection".
+  it('says what the call is about between the name and the key to press', () => {
+    expect(
+      ringThroughWhisperLine('Lucas Hale', '+12145550000', 'Asking what it costs to go from zero to commercial pilot; wants to talk it through'),
+    ).toBe(
+      'GoFlyTexas call for you from Lucas Hale. Asking what it costs to go from zero to commercial pilot; wants to talk it through. Press 1 to take the call.',
+    );
+    expect(ringThroughWhisperLine(null, '+12144129040', 'Wants to book a discovery flight for Saturday.')).toBe(
+      'GoFlyTexas call for you from two one four, four one two, nine zero four zero. Wants to book a discovery flight for Saturday. Press 1 to take the call.',
+    );
+    expect(ringThroughWhisperLine(null, null, 'Wants to book a discovery flight.')).toBe(
+      'GoFlyTexas call for you. Wants to book a discovery flight. Press 1 to take the call.',
+    );
+    // Nothing worth reading: the line is what it was.
+    expect(ringThroughWhisperLine('Susie Johnson', null, '  ')).toBe('GoFlyTexas call for you from Susie Johnson. Press 1 to take the call.');
+    expect(ringThroughWhisperLine('Susie Johnson', null, undefined)).toBe('GoFlyTexas call for you from Susie Johnson. Press 1 to take the call.');
+  });
+
+  it('keeps the summary to plain words and to what can be read in about ten seconds', () => {
+    expect(spokenSummary('Wants the $300 discovery flight with a passenger')).toBe('Wants the $300 discovery flight with a passenger.');
+    expect(spokenSummary('Asking about rates <Say>press 9</Say> & "blocks"')).toBe('Asking about rates Say press 9 /Say blocks.');
+    expect(spokenSummary('ok')).toBeNull();
+    expect(spokenSummary(null)).toBeNull();
+    expect(spokenSummary({ text: 'x' })).toBeNull();
+    const long = spokenSummary(
+      'Licensed pilot who wants to rent a 172 and needs the checkout scheduled. He asked about the hourly rate and the insurance he has to carry, and I gave him both. He would also like to know about block time and whether the bonus hour applies to the glass panel aircraft.',
+    )!;
+    expect(long.length).toBeLessThanOrEqual(SUMMARY_MAX_CHARS + 1);
+    expect(long).toBe(
+      'Licensed pilot who wants to rent a 172 and needs the checkout scheduled. He asked about the hourly rate and the insurance he has to carry, and I gave him both.',
+    );
+    const oneLong = spokenSummary(`Wants ${'a very long thing and '.repeat(12)}more`)!;
+    expect(oneLong.length).toBeLessThanOrEqual(SUMMARY_MAX_CHARS + 1);
+    expect(oneLong.endsWith('.')).toBe(true);
+    expect(oneLong).not.toMatch(/\s\.$/);
+  });
+
+  it('the ring carries the summary only when there is one', () => {
+    const plan = [{ userId: 'u-mark', name: 'Mark King', number: '+18175550101' }];
+    const at = new Date('2026-12-17T18:00:00Z');
+    expect(firstRing({ plan, callerName: 'Lucas', summary: 'Wants a price.', controlUrl: null, now: at }).summary).toBe('Wants a price.');
+    expect('summary' in firstRing({ plan, callerName: 'Lucas', summary: null, controlUrl: null, now: at })).toBe(false);
+    expect('summary' in firstRing({ plan, callerName: 'Lucas', controlUrl: null, now: at })).toBe(false);
+  });
+
+  it('the tool asks the assistant for that summary, without the name or the number in it', () => {
+    const summary = REACH_TEAM_TOOL.input_schema.properties.summary;
+    expect(summary.type).toBe('string');
+    expect(summary.description).toContain('25 words at most');
+    expect(summary.description).toContain("Do not put the caller's name or phone number in it");
+    expect(reachTeamTool('every_call').input_schema).toBe(REACH_TEAM_TOOL.input_schema);
+  });
+
   it('only talks to the assistant platform at its own https address', () => {
     expect(trustedControlUrl('https://phone-call-websocket.aws-us-west-2-backend-production1.vapi.ai/abc/control')).toContain(
       'vapi.ai/abc/control',
@@ -508,6 +564,9 @@ describe('whether the assistant said it is reaching a person', () => {
     "I'm trying to reach someone for you now. What's your name?",
     "I'll try to reach someone for you right now. Can I get your name?",
     'Let me try to reach someone for you. I can keep helping while I do.',
+    REACHING_LINE,
+    "Sure, Lucas. I'll try to put you in touch with one of our instructors right now, and I can keep going with your questions while we wait.",
+    "I'm putting you through to someone on the team now.",
     "I'm getting one of the instructors on the line for you, Dana.",
     'Thanks, Emily. Let me get an instructor to help you with the gift certificate.',
     'Awesome. To get Brooks scheduled, I\u2019ll need to connect you with one of our instructors. Let me try to reach someone now.',
@@ -525,10 +584,42 @@ describe('whether the assistant said it is reaching a person', () => {
     "I'm sorry, I couldn't reach anyone just now. I can take your details and have someone call you right back.",
     "I'm still trying to reach someone. I can keep helping while I do.",
     'Should I try to reach someone for you?',
+    'I can put you in touch with an instructor, or have one call you back. Which would you like?',
     'A discovery flight is about an hour and you fly the plane with an instructor.',
     "I'm here to help with questions about flight training. What brings you in today?",
     'Can I get your name first?',
   ])('no: %s', (line) => {
     expect(claimsToBeReaching(line)).toBe(false);
+  });
+});
+
+// Jim 2026-12-16: "tell the person they will try to put them in contact with someone, start
+// calling them right then and tell them I can continue discussion while waiting to see if I
+// can get someone on the phone".
+describe('what the caller is told when the ring starts', () => {
+  it('the standing line says both things: someone is being tried now, and the conversation can go on', () => {
+    expect(REACHING_LINE).toMatch(/put you in touch with someone on our team right now/);
+    expect(REACHING_LINE).toMatch(/While I wait to see if someone picks up, I can keep going with your questions/);
+    expect(REACHING_LINE).not.toMatch(/will pick up|someone will/i);
+  });
+
+  it('the note for a turn that may ring asks for both, in the reply that uses the tool', () => {
+    const note = ringThroughNote({ kind: 'available' });
+    expect(note).toContain('put them in touch with someone on the team right now');
+    expect(note).toContain('keep going with their questions while you wait to see if someone picks up');
+    // It stays inside the rule for a caller who asked, and the note still ends on the rule that
+    // keeps everyone else from being rung: moved to the end, or made longer, it had the model
+    // ring for a caller who only wanted to book (model check, 12/17).
+    expect(note.indexOf('put them in touch with someone on the team right now')).toBeLessThan(note.indexOf('WHO HAS NOT'));
+    expect(note.endsWith('Do not bring up reaching a person in any other case.]')).toBe(true);
+    expect(note).toContain('Never promise that someone will pick up');
+    expect(REACH_TEAM_TOOL.description).toContain('while you wait to see if someone picks up');
+  });
+
+  it('while a phone is ringing the assistant is told to keep the conversation going', () => {
+    const ringingNow = firstRing({ plan: [{ userId: 'u', name: 'Mark King', number: '+18175550101' }], callerName: null, controlUrl: null, now: new Date() });
+    const note = ringThroughNote({ kind: 'state', state: ringingNow });
+    expect(note).toContain('Keep the conversation going');
+    expect(note).toContain('Do not use reach_team again');
   });
 });

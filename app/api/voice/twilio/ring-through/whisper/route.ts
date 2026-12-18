@@ -5,7 +5,7 @@ import { readTwilioRequest, twimlError, xml } from '@/lib/voice/twilioRequest';
 
 /**
  * Runs on the team member's cell the moment they pick up a ring-through: says
- * who is calling and waits for a 1. Nothing is written here; the accept route
+ * who is calling and what about, and waits for a 1. Nothing is written here; the accept route
  * records the press. If the caller has gone, or the ring has moved on to the
  * next person, they are told and the leg ends.
  */
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
       baseUrl: r.baseUrl,
       parentSid,
       step,
-      line: ringThroughWhisperLine(state.callerName, row.fromNumber),
+      line: ringThroughWhisperLine(state.callerName, row.fromNumber, state.summary),
       voice,
     }),
   );

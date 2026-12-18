@@ -22,6 +22,7 @@ import {
   ringThroughOpen,
   ringThroughQuiet,
   spokenName,
+  spokenSummary,
   trustedControlUrl,
   type RingNoteView,
   type RingPerson,
@@ -255,6 +256,8 @@ export async function POST(req: NextRequest) {
         parentSid,
         plan: ring.plan,
         callerName: spokenName((input as { caller_name?: unknown } | null)?.caller_name),
+        // Read to whoever picks up, before they press 1 (Jim 2026-12-16).
+        summary: spokenSummary((input as { summary?: unknown } | null)?.summary),
         controlUrl: trustedControlUrl(monitor?.controlUrl),
         unasked: when === 'every_call',
       });

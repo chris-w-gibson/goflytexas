@@ -87,6 +87,7 @@ function world(opts?: { failCreate?: (to: string) => boolean; failUpdate?: boole
       parentSid: SID,
       plan,
       callerName: 'Susie Johnson',
+      summary: 'Wants to book a discovery flight.',
       controlUrl: opts?.control ? 'https://x.vapi.ai/call/control' : null,
     });
   return { row, placed, updates, said, deps, start };
@@ -101,6 +102,12 @@ describe('starting the ring', () => {
     expect(w.placed[0].url).toBe(`${base}/api/voice/twilio/ring-through/whisper?parent=${SID}&step=0`);
     expect(w.placed[0].statusCallback).toBe(`${base}/api/voice/twilio/ring-through/leg-status?parent=${SID}&step=0`);
     expect(w.row.state).toMatchObject({ state: 'ringing', step: 0, legSid: 'CAleg1' });
+  });
+
+  it('keeps who is calling and what about on the call, for the person who picks up', async () => {
+    const w = world();
+    await w.start([mark, jim]);
+    expect(w.row.state).toMatchObject({ callerName: 'Susie Johnson', summary: 'Wants to book a discovery flight.' });
   });
 
   it('happens once per call', async () => {
