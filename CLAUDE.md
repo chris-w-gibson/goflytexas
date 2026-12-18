@@ -855,11 +855,12 @@ Jim, after a call was put through on 12/16: "call announce from AI agent could i
   is what the old button did; Converted and Gave up stamp first response once. The email page's
   status box offers the same four. Labels, badge colours and the list of statuses that still get
   the weekly email live in `lib/leadFilters.ts` (`STATUS_LABELS`, `statusBadgeClass`,
-  `WEEKLY_EMAIL_STATUSES`). **A lead marked Gave up still gets the weekly email** (Jim did not say;
-  taking `gave_up` out of `WEEKLY_EMAIL_STATUSES` is the whole change) and stays on the working list.
+  `WEEKLY_EMAIL_STATUSES`). **A lead marked Gave up gets no more weekly emails** (Chris 12/18; it
+  shipped on 12/18 still sending them, because Jim had not said). The saved line says so. Setting
+  the lead back to New or Contacted starts them again where the schedule stands. It stays on the
+  working list until someone archives it.
 - Migration `drizzle/0024_lead_gave_up.sql` (`alter type lead_status add value`) is hand-applied
-  **before** the deploy: the weekly-email query names the value, and Postgres refuses a value the
-  type does not have.
+  **before** the deploy: Postgres refuses a status the type does not have.
 - **Handing a lead over emails the person it went to (05).** `lib/handOver.ts` (`handOverPlan`):
   the new holder gets the lead email again, headed "Lead handed to you by …", with the lead's last
   note as "Where it stands". No email when someone takes a lead for themselves, and none to a
@@ -882,7 +883,21 @@ Jim, after a call was put through on 12/16: "call announce from AI agent could i
   The 54 old rows that read as ready carried the first uploader's "OK to post publicly" tick (11/21
   version), not the 11/29 sign-off: that tick wrote `cleared_to_post` with no date and no name.
   `drizzle/0023_media_ready_only_marked.sql` unmarks rows that are ready with no `cleared_at`
-  (data only, idempotent). No consent tick is left on the page.
+  (data only, idempotent; **run on production 12/18** on Chris's word: 54 rows, leaving the class
+  flyer and the vertical ad ready). No consent tick is left on the page.
+- **A person posts, and marks the file as posted (07; Chris 12/18: the app does not post).** Under
+  a file's Details: "Posted it? Tick where." (Instagram, Facebook; none is allowed) and "Mark as
+  posted" (`markPostedAction`, anyone signed in). The tile then carries "Posted · Instagram" on the
+  picture and "Posted on Instagram, Dec 19 by <name>." under Details, with "It was not posted" as
+  the way back. Two more lists: "Ready, not posted yet" (`?show=to-post`) and "Posted"
+  (`?show=posted`). The posted mark and the ready mark are separate: posting does not take ready
+  off. Rules in `lib/media/rules.ts` (`postedMarks`, `postedWords`, `POST_PLACES`); columns
+  `posted_at`, `posted_by_name`, `posted_where` (migration `drizzle/0025_media_posted.sql`,
+  hand-applied **before** the deploy: every read of `media_items` names them). Not built: a
+  reminder to post on a rhythm, and posting from the app.
+- Local check of the weekly-email rule and the posted mark, forms posted by script, no browser:
+  `~/scripts/el-gate/gft1218/local_gaveup_posted_check.py` (31 checks; the site needs
+  `CRON_SECRET` set so the weekly job can be called).
 - **Users (15, 16).** The three explaining paragraphs came off. "Change name" under each person
   (`renameUserAction`, admin only, `lib/userName.ts`): the On call list and "Went to" read the new
   name at once; notes already written keep the old one, and the person's own "Signed in as" line

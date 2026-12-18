@@ -1,11 +1,23 @@
 import Link from 'next/link';
 import { getSessionFromCookies } from '@/lib/auth';
 import type { MediaItem } from '@/lib/db/schema';
-import { formatBytes, formatDuration, parseFilter, READY_LABEL, readyWords, type MediaFilter } from '@/lib/media/rules';
+import {
+  formatBytes,
+  formatDuration,
+  parseFilter,
+  POST_PLACES,
+  POSTED_LABEL,
+  postedBadge,
+  postedWords,
+  READY_LABEL,
+  READY_NOT_POSTED_LABEL,
+  readyWords,
+  type MediaFilter,
+} from '@/lib/media/rules';
 import { mediaStorage } from '@/lib/media/storage';
 import { listMedia, mediaTotals } from '@/lib/media/store';
 import { MediaUploader } from './MediaUploader';
-import { deleteMediaAction, saveMediaAction } from './actions';
+import { deleteMediaAction, markPostedAction, saveMediaAction } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +37,8 @@ function Tile({
   const file = `/admin/media/file/${item.id}`;
   const hasPicture = Boolean(item.thumbKey) || item.kind === 'photo';
   const duration = formatDuration(item.durationSec);
+  const posted = postedWords(item);
+  const postedMark = postedBadge(item);
   return (
     <li className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col" data-testid="media-tile">
       <a href={file} target="_blank" rel="noreferrer" className="relative block aspect-[4/3] bg-slate-100">
@@ -52,6 +66,14 @@ function Tile({
             data-testid="media-ready-badge"
           >
             {READY_LABEL}
+          </span>
+        )}
+        {postedMark && (
+          <span
+            className="absolute bottom-1.5 right-1.5 max-w-[calc(100%-5rem)] text-right leading-tight text-[11px] bg-sky-700 text-white rounded px-1.5 py-0.5"
+            data-testid="media-posted-badge"
+          >
+            {postedMark}
           </span>
         )}
       </a>
@@ -90,6 +112,39 @@ function Tile({
             <a href={`${file}?download=1`} className="block text-center border border-slate-300 rounded-lg px-2 py-1.5 hover:bg-slate-50">
               Download the original
             </a>
+            {posted ? (
+              <div className="space-y-1.5 border-t border-slate-200 pt-2">
+                <p className="text-sky-800 font-medium" data-testid="media-posted-state">
+                  {posted}
+                </p>
+                {canEdit && (
+                  <form action={markPostedAction}>
+                    <input type="hidden" name="id" value={item.id} />
+                    <input type="hidden" name="undo" value="1" />
+                    <button type="submit" className="w-full border border-slate-300 rounded-lg px-2 py-1.5 hover:bg-slate-50" data-testid="media-unpost">
+                      It was not posted
+                    </button>
+                  </form>
+                )}
+              </div>
+            ) : (
+              canEdit && (
+                <form action={markPostedAction} className="space-y-1.5 border-t border-slate-200 pt-2" data-testid="media-post-form">
+                  <input type="hidden" name="id" value={item.id} />
+                  <p className="text-slate-700">Posted it? Tick where.</p>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-slate-700">
+                    {POST_PLACES.map((place) => (
+                      <label key={place} className="flex items-center gap-1.5">
+                        <input type="checkbox" name="where" value={place} /> {place}
+                      </label>
+                    ))}
+                  </div>
+                  <button type="submit" className="w-full bg-sky-700 text-white rounded-lg px-2 py-1.5 font-medium" data-testid="media-post">
+                    Mark as posted
+                  </button>
+                </form>
+              )
+            )}
             {canDelete && (
               <form action={deleteMediaAction} className="flex items-center gap-2">
                 <input type="hidden" name="id" value={item.id} />
@@ -118,6 +173,8 @@ export default async function MediaPage({ searchParams }: { searchParams: { show
     { key: 'photo', label: 'Photos', count: totals.photos },
     { key: 'video', label: 'Videos', count: totals.videos },
     { key: 'cleared', label: READY_LABEL, count: totals.cleared },
+    { key: 'to-post', label: READY_NOT_POSTED_LABEL, count: totals.toPost },
+    { key: 'posted', label: POSTED_LABEL, count: totals.posted },
   ];
 
   return (
@@ -127,7 +184,8 @@ export default async function MediaPage({ searchParams }: { searchParams: { show
         <p className="text-sm text-slate-600 mt-1">
           One place for the school&apos;s photos and videos. Everything here is for the school&apos;s social
           pages, and anyone signed in can download it. Add them from your phone, say who or what is in each
-          one, and tick the ones that are ready to post on social media.
+          one, and tick the ones that are ready to post on social media. Posting is done by hand: download the
+          file, post it, then open its Details and mark it as posted so nobody posts it twice.
         </p>
       </div>
 

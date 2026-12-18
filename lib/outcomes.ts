@@ -104,7 +104,7 @@ const DONE = {
   'status-new': { tone: 'ok', text: 'Saved. The status is New.' },
   'status-contacted': { tone: 'ok', text: 'Saved. The status is Contacted.' },
   'status-converted': { tone: 'ok', text: 'Saved. The status is Converted (booked).' },
-  'status-gave_up': { tone: 'ok', text: 'Saved. The status is Gave up.' },
+  'status-gave_up': { tone: 'ok', text: 'Saved. The status is Gave up. The weekly email to them has stopped.' },
   'status-same': { tone: 'ok', text: 'That is already the status. Nothing changed.' },
   archived: { tone: 'ok', text: 'Saved. The lead is archived: off the working list and out of the follow-ups.' },
   unarchived: { tone: 'ok', text: 'Saved. The lead is back on the working list.' },

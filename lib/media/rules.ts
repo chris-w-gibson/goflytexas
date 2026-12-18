@@ -123,12 +123,15 @@ export function formatDuration(sec: number | null | undefined): string | null {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export type MediaFilter = 'all' | 'photo' | 'video' | 'cleared';
+export type MediaFilter = 'all' | 'photo' | 'video' | 'cleared' | 'to-post' | 'posted';
 
-/** `cleared` is the "Ready to post" list. An old "waiting for sign-off" link opens everything. */
+/**
+ * `cleared` is the "Ready to post" list, `to-post` the part of it nobody has posted yet,
+ * `posted` what has gone out. An old "waiting for sign-off" link opens everything.
+ */
 export function parseFilter(v: string | string[] | undefined): MediaFilter {
   const s = Array.isArray(v) ? v[0] : v;
-  return s === 'photo' || s === 'video' || s === 'cleared' ? s : 'all';
+  return s === 'photo' || s === 'video' || s === 'cleared' || s === 'to-post' || s === 'posted' ? s : 'all';
 }
 
 /**
@@ -181,4 +184,54 @@ export const READY_LABEL = 'Ready to post on social media';
 export function readyWords(m: Pick<PostMarks, 'clearedToPost' | 'clearedByName'>): string {
   if (!m.clearedToPost) return 'Not marked ready to post on social media.';
   return m.clearedByName ? `${READY_LABEL}. Marked by ${m.clearedByName}.` : `${READY_LABEL}.`;
+}
+
+/**
+ * The "posted" mark (Jim 2026-12-17: "I definitely want to get this out there"; Chris
+ * 2026-12-18: a person posts, the app does not). Whoever puts a file on a social page marks
+ * it, with where, so the next person sees what has gone out. It is separate from the ready
+ * mark: posting a file does not take "ready" off it, and a file nobody marked ready can
+ * still be marked posted if that is what happened.
+ */
+export const POST_PLACES = ['Instagram', 'Facebook'] as const;
+
+export const READY_NOT_POSTED_LABEL = 'Ready, not posted yet';
+export const POSTED_LABEL = 'Posted';
+
+export type PostedMarks = {
+  postedAt: Date | null;
+  postedByName: string | null;
+  postedWhere: string | null;
+};
+
+export const NOT_POSTED: PostedMarks = { postedAt: null, postedByName: null, postedWhere: null };
+
+/** The places ticked on a form: only ones we offer, each once, in the order we list them. */
+export function placesFromForm(ticked: readonly unknown[]): string[] {
+  return POST_PLACES.filter((p) => ticked.includes(p));
+}
+
+function joinPlaces(places: readonly string[]): string {
+  if (places.length <= 1) return places[0] ?? '';
+  return `${places.slice(0, -1).join(', ')} and ${places[places.length - 1]}`;
+}
+
+/** The marks for "I posted this". No place ticked is allowed: it went out somewhere we do not list. */
+export function postedMarks(byName: string, places: readonly string[], now: Date): PostedMarks {
+  return { postedAt: now, postedByName: byName, postedWhere: joinPlaces(placesFromForm(places)) || null };
+}
+
+/** The line a tile prints once a file is posted; null while it is not. */
+export function postedWords(m: PostedMarks): string | null {
+  if (!m.postedAt) return null;
+  const day = m.postedAt.toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' });
+  const where = m.postedWhere ? ` on ${m.postedWhere}` : '';
+  const who = m.postedByName ? ` by ${m.postedByName}` : '';
+  return `Posted${where}, ${day}${who}.`;
+}
+
+/** The short mark on the picture. */
+export function postedBadge(m: PostedMarks): string | null {
+  if (!m.postedAt) return null;
+  return m.postedWhere ? `Posted · ${m.postedWhere}` : 'Posted';
 }

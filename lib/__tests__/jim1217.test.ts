@@ -51,7 +51,7 @@ describe('GFT-1217-04: one status control, with Gave up', () => {
   });
 
   it('says what was saved, and when nothing changed', () => {
-    expect(ackDone('status-gave_up')).toEqual({ tone: 'ok', text: 'Saved. The status is Gave up.' });
+    expect(ackDone('status-gave_up')?.tone).toBe('ok');
     expect(ackDone('status-same')?.text).toBe('That is already the status. Nothing changed.');
   });
 
@@ -65,9 +65,17 @@ describe('GFT-1217-04: one status control, with Gave up', () => {
     });
   });
 
-  it('does not change who gets the weekly email: Jim did not say it should stop', () => {
-    expect([...WEEKLY_EMAIL_STATUSES].sort()).toEqual(['contacted', 'gave_up', 'new']);
+  it('stops the weekly email to that lead (Chris, 2026-12-18)', () => {
+    expect([...WEEKLY_EMAIL_STATUSES].sort()).toEqual(['contacted', 'new']);
     expect(src('lib/leads.ts')).toContain('inArray(leads.status, [...WEEKLY_EMAIL_STATUSES])');
+  });
+
+  it('says so when the status is saved, and only for Gave up', () => {
+    expect(ackDone('status-gave_up')?.text).toBe(
+      'Saved. The status is Gave up. The weekly email to them has stopped.',
+    );
+    expect(ackDone('status-contacted')?.text).not.toMatch(/weekly/i);
+    expect(ackDone('status-new')?.text).not.toMatch(/weekly/i);
   });
 
   it('the lead sheet has the one control and no "Mark contacted" button', () => {

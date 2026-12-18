@@ -317,7 +317,7 @@ export default async function LeadDetailPage({
           </div>
           <p className="text-xs text-slate-500">
             Contacted records that you reached out just now. Converted is a booking. Gave up is a lead you tried and
-            got nowhere with.
+            got nowhere with: the weekly email to them stops.
           </p>
           {statusSaid ? (
             <p

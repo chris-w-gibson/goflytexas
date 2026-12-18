@@ -40,11 +40,11 @@ export function statusBadgeClass(status: string): string {
 
 /**
  * Which leads still get the weekly follow-up email, by status. Converted leads never did.
- * Gave up is in the list because Jim did not say (2026-12-17, 00:45:49: "it's gonna keep
- * sending them that email"), so marking a lead Gave up changes nothing the lead receives:
- * taking it out of this list is the whole change if he wants them to stop.
+ * Gave up stops it too (Chris, 2026-12-18; on the 12/17 call Jim had only noted "it's gonna
+ * keep sending them that email"). Setting the lead back to New or Contacted starts it again
+ * where the schedule stands: the emails already sent are counted, none is sent twice.
  */
-export const WEEKLY_EMAIL_STATUSES: readonly PipelineStatus[] = ['new', 'contacted', 'gave_up'];
+export const WEEKLY_EMAIL_STATUSES: readonly PipelineStatus[] = ['new', 'contacted'];
 
 export type LeadListParams = {
   status?: PipelineStatus;
