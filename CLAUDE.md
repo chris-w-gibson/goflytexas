@@ -829,3 +829,68 @@ Jim, after a call was put through on 12/16: "call announce from AI agent could i
 - **The wording of `AVAILABLE_NOTE` is touchy.** Two fuller versions of the new sentence had the model ring a person for a caller who only wanted to book: 2 of 4 runs with more words inside the first rule, 4 of 4 with the instruction as its own last paragraph. Only the one sentence changed in the end. After any change there, run both `scripts/voice-ring-through-check.ts` (now also checks the summary and both things the caller is told) and `scripts/voice-assistant-first-check.ts` four times each.
 - The announce is longer than it was (about ten seconds, then six to press 1). Four people who each send the call to voicemail could keep a caller waiting past the phone platform's 90-second silence limit if the caller and the assistant both say nothing; the "keep the conversation going" note is what stands against that.
 - Checked with the unit tests and the two model checks (four runs each as expected, 12/17). **Like the rest of ring-through's wording it has not been heard on a real call.**
+
+## Jim's 12/17 call, round 2 (requirements: `docs/meetings/requirements/call-jim_2026-12-17.md`, GFT-1217-03/04/05/09/11/12/15/16)
+
+- **A PDF dropped into Bot Knowledge (09) had two faults, one behind the other.** pdf.js builds a
+  `DOMMatrix` when it loads and the production image has no canvas package to supply one:
+  `lib/pdfText.ts` sets a stand-in first (reading text never draws). Past that, a production build
+  failed again with "Setting up fake worker failed": bundled into the server's chunks, pdf.js could
+  not find `pdf.worker.mjs`. `next.config.mjs` keeps `pdf-parse` and `pdfjs-dist` out of the bundle
+  (`serverComponentsExternalPackages`) and names the worker for the standalone output
+  (`outputFileTracingIncludes`). **Neither fault shows in `next dev` or in a unit test.** Check a
+  change by posting a PDF to a production build of the tree, run as Railway runs it
+  (`~/scripts/el-gate/gft1218/standalone_pdf_check.py`; the upload form has no plain form to post,
+  so the script sends what the browser sends, the action id in a `Next-Action` header).
+- A PDF with no words (a scan, a flyer saved as one picture) is refused with "Type what it says in
+  the box above instead" (`PDF_NO_TEXT`); pdf-parse's "-- 1 of 2 --" page lines are no longer added
+  to what the assistant reads (with them a picture-only PDF came out as that line alone and was
+  taken). A refusal worded for the person is an `UploadRefused`; anything else thrown while reading
+  a file is logged and the page says only that the file could not be read.
+- **One status control on the lead sheet (04).** `PIPELINE_STATUSES` gained `gave_up` ("Gave up":
+  tried and got nowhere; junk stays for a call that was never a lead). "Mark contacted (now)" and
+  "Set status" became one drop-down that shows the latest status, with "Save status"
+  (`updateStatusAction`); the page comes back with `?saved=status-<value>` and says what was saved,
+  or that nothing changed. Picking Contacted stamps first response (once) and last contacted, which
+  is what the old button did; Converted and Gave up stamp first response once. The email page's
+  status box offers the same four. Labels, badge colours and the list of statuses that still get
+  the weekly email live in `lib/leadFilters.ts` (`STATUS_LABELS`, `statusBadgeClass`,
+  `WEEKLY_EMAIL_STATUSES`). **A lead marked Gave up still gets the weekly email** (Jim did not say;
+  taking `gave_up` out of `WEEKLY_EMAIL_STATUSES` is the whole change) and stays on the working list.
+- Migration `drizzle/0024_lead_gave_up.sql` (`alter type lead_status add value`) is hand-applied
+  **before** the deploy: the weekly-email query names the value, and Postgres refuses a value the
+  type does not have.
+- **Handing a lead over emails the person it went to (05).** `lib/handOver.ts` (`handOverPlan`):
+  the new holder gets the lead email again, headed "Lead handed to you by …", with the lead's last
+  note as "Where it stands". No email when someone takes a lead for themselves, and none to a
+  person who is not on the On call list: that list is the one switch for "this person gets lead
+  email", and the hand-over list offers every user (Jim Malone is on it and must get no GoFlyTexas
+  mail at his address). Handing a lead to whoever already holds it writes nothing. The sheet says
+  which of these happened (`?handed=`). The rotation does not move, as before.
+- **Dashboard and Leads are one page (03).** `/admin` is the leads list, named Dashboard;
+  `/admin/leads?…` redirects there with its filters (`leadListHref` builds `/admin?…`). The lead
+  sheet, + Add lead and the CSV keep their addresses under `/admin/leads/`. The old Dashboard's three
+  response numbers are one line above the search box and its counts ride on the filter pills; its
+  "Recent leads" table went. What moved was Chris's reading of "everything's on leads"; Jim was not
+  asked which tiles he wanted kept.
+- **The table fits.** It was 1,290 px wide in a 1,118 px box at a 1,280 px window. Cells are
+  tighter, an email may break, Subscribed is a tick ("No" when unsubscribed; the word stays for a
+  screen reader and on hover), the reply time is the time alone with "waiting" under it (bold, red
+  past an hour), Last contact is `centralDateBrief` ("12/17", with the year for another year). It
+  fits at 1,280 and at 1,024.
+- **Media (11, 12, 13).** The mark reads "Ready to post on social media" everywhere (`READY_LABEL`).
+  The 54 old rows that read as ready carried the first uploader's "OK to post publicly" tick (11/21
+  version), not the 11/29 sign-off: that tick wrote `cleared_to_post` with no date and no name.
+  `drizzle/0023_media_ready_only_marked.sql` unmarks rows that are ready with no `cleared_at`
+  (data only, idempotent). No consent tick is left on the page.
+- **Users (15, 16).** The three explaining paragraphs came off. "Change name" under each person
+  (`renameUserAction`, admin only, `lib/userName.ts`): the On call list and "Went to" read the new
+  name at once; notes already written keep the old one, and the person's own "Signed in as" line
+  changes when they next sign in.
+- Checked by posting the real forms, no browser: `~/scripts/el-gate/gft1218/local_round2_check.py`
+  (59 checks, run against `next dev` and against the production build's own server with
+  `BASE=http://localhost:3998`).
+- From the look at production on 12/18: the one call where the first person rung missed and the
+  next took it was 12/14 (Logan missed, Abby took); the next lead went to Logan and the one after
+  passed over Abby, as built. The ring order (`ringCandidates`) still rings a person who owes a
+  turn, in list order; only leads pass over them.

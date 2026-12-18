@@ -14,6 +14,20 @@ export function centralDate(when: When): string {
   return new Date(when).toLocaleDateString('en-US', { timeZone: CENTRAL });
 }
 
+/**
+ * "12/17" in the year we are in, "12/17/25" for another year: a date for a narrow table
+ * column (Jim 2026-12-17: the four columns at the right of the leads table "can be shrunk").
+ */
+export function centralDateBrief(when: When, now: When = new Date()): string {
+  const year = (d: When) => new Date(d).toLocaleDateString('en-US', { timeZone: CENTRAL, year: 'numeric' });
+  return new Date(when).toLocaleDateString('en-US', {
+    timeZone: CENTRAL,
+    month: 'numeric',
+    day: 'numeric',
+    ...(year(when) === year(now) ? {} : { year: '2-digit' }),
+  });
+}
+
 /** "11/24/2026, 6:22 PM" */
 export function centralDateTime(when: When): string {
   return new Date(when).toLocaleString('en-US', {

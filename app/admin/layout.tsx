@@ -41,7 +41,6 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           {/* Row 2: nav links — own row so they never wrap awkwardly */}
           <nav className="flex gap-4 sm:gap-5 text-sm text-navy-200 mt-2 sm:mt-3 overflow-x-auto -mx-1 px-1">
             <Link href="/admin" className="hover:text-white whitespace-nowrap">Dashboard</Link>
-            <Link href="/admin/leads" className="hover:text-white whitespace-nowrap">Leads</Link>
             <Link href="/admin/leads/new" className="hover:text-white whitespace-nowrap">+ Add lead</Link>
             <Link href="/admin/bot-knowledge" className="hover:text-white whitespace-nowrap">Bot Knowledge</Link>
             <Link href="/admin/chats" className="hover:text-white whitespace-nowrap">Chats</Link>

@@ -1,13 +1,50 @@
-// The leads list's query-string contract (Jim 2026-09-24, GFT Hub):
-//   ?status=new|contacted|converted   pipeline stage
+// The leads list's query-string contract (Jim 2026-09-24, GFT Hub). The list is the Dashboard,
+// `/admin`, since 2026-12-17; `/admin/leads?…` redirects there with the same filters:
+//   ?status=new|contacted|converted|gave_up   pipeline stage
 //   ?q=jack                          name / email / phone search
 //   ?view=archived                    settled contacts (hidden by default)
 //   ?subscribed=no                    unsubscribed, whatever their stage
 //   ?owner=<user id>|none             who the lead went to (Jim 2026-11-22)
 // Old links with ?status=unsubscribed keep working: they mean ?subscribed=no.
 
-export const PIPELINE_STATUSES = ['new', 'contacted', 'converted'] as const;
+export const PIPELINE_STATUSES = ['new', 'contacted', 'converted', 'gave_up'] as const;
 export type PipelineStatus = (typeof PIPELINE_STATUSES)[number];
+
+/**
+ * The status names people read, everywhere a status is printed or picked (the stored values
+ * stay lower-case). "Gave up" (Jim 2026-12-17): the lead was tried and went nowhere. It is
+ * not junk, which is for a call that was never a lead.
+ */
+export const STATUS_LABELS: Record<PipelineStatus, string> = {
+  new: 'New',
+  contacted: 'Contacted',
+  converted: 'Converted (booked)',
+  gave_up: 'Gave up',
+};
+
+/** A status as words; a value from before the list (the old 'unsubscribed') prints as it is stored. */
+export function statusLabel(status: string): string {
+  return (STATUS_LABELS as Record<string, string>)[status] ?? status;
+}
+
+/** The colours of the small status mark. */
+export function statusBadgeClass(status: string): string {
+  switch (status) {
+    case 'new': return 'bg-sky-100 text-sky-900';
+    case 'contacted': return 'bg-amber-100 text-amber-900';
+    case 'converted': return 'bg-green-100 text-green-900';
+    case 'gave_up': return 'bg-slate-300 text-slate-800';
+    default: return 'bg-slate-100';
+  }
+}
+
+/**
+ * Which leads still get the weekly follow-up email, by status. Converted leads never did.
+ * Gave up is in the list because Jim did not say (2026-12-17, 00:45:49: "it's gonna keep
+ * sending them that email"), so marking a lead Gave up changes nothing the lead receives:
+ * taking it out of this list is the whole change if he wants them to stop.
+ */
+export const WEEKLY_EMAIL_STATUSES: readonly PipelineStatus[] = ['new', 'contacted', 'gave_up'];
 
 export type LeadListParams = {
   status?: PipelineStatus;
@@ -55,7 +92,7 @@ export function leadListHref(params: LeadListParams): string {
   if (params.subscribed === true) qs.set('subscribed', 'yes');
   if (params.owner) qs.set('owner', params.owner);
   const s = qs.toString();
-  return s ? `/admin/leads?${s}` : '/admin/leads';
+  return s ? `/admin?${s}` : '/admin';
 }
 
 export function subscriptionLabel(lead: { unsubscribed: boolean }): 'Subscribed' | 'Unsubscribed' {

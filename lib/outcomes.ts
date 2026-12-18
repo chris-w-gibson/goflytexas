@@ -96,11 +96,7 @@ export function composeJunkNote(words: string, note: string): string {
  * able to enter the status… without having to login and go to that lead"). His picture was
  * the lead sheet's Actions box. The status names people read; the stored values do not change.
  */
-export const STATUS_LABELS = {
-  new: 'New',
-  contacted: 'Contacted',
-  converted: 'Converted (booked)',
-} as const;
+export { STATUS_LABELS } from './leadFilters';
 
 export type AckDone = { tone: 'ok' | 'bad'; text: string };
 
@@ -108,6 +104,8 @@ const DONE = {
   'status-new': { tone: 'ok', text: 'Saved. The status is New.' },
   'status-contacted': { tone: 'ok', text: 'Saved. The status is Contacted.' },
   'status-converted': { tone: 'ok', text: 'Saved. The status is Converted (booked).' },
+  'status-gave_up': { tone: 'ok', text: 'Saved. The status is Gave up.' },
+  'status-same': { tone: 'ok', text: 'That is already the status. Nothing changed.' },
   archived: { tone: 'ok', text: 'Saved. The lead is archived: off the working list and out of the follow-ups.' },
   unarchived: { tone: 'ok', text: 'Saved. The lead is back on the working list.' },
   'not-junk': { tone: 'ok', text: 'Saved. The junk mark is off and the lead is back on the working list.' },

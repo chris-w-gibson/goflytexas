@@ -19,6 +19,7 @@ import { formatPhoneDisplay } from '@/lib/voice/phone';
 import { checkInvite } from '@/lib/userInvite';
 import { tooSoon } from '@/lib/passwordResetNotice';
 import { reservedNumbers } from '@/lib/voice/twilio';
+import { checkName, type RenameOutcome } from '@/lib/userName';
 
 async function requireAdmin() {
   const session = await getSessionFromCookies();
@@ -116,6 +117,27 @@ export async function sendPasswordResetAction(formData: FormData) {
     sent = false;
   }
   redirect(back(sent ? 'sent' : 'failed'));
+}
+
+/**
+ * An admin changes a person's name (Jim 2026-12-17: "Why is it just Joe? … I can't edit
+ * them"). A plain form, so the row can say what happened. The person's own "Signed in as"
+ * line keeps the old name until they sign in again: it is read from their session.
+ */
+export async function renameUserAction(formData: FormData) {
+  await requireAdmin();
+  const id = String(formData.get('id') ?? '');
+  const target = id ? await getUserById(id) : undefined;
+  if (!target) return;
+  const back = (outcome: RenameOutcome) => `/admin/users?renamed=${encodeURIComponent(id)}&outcome=${outcome}`;
+  const check = checkName(formData.get('name'));
+  if (!check.ok) redirect(back(String(formData.get('name') ?? '').trim() ? 'long' : 'empty'));
+  if (check.name === target.name) redirect(back('same'));
+  await db.update(users).set({ name: check.name, updatedAt: new Date() }).where(eq(users.id, target.id));
+  revalidatePath('/admin/users');
+  revalidatePath('/admin/on-call');
+  revalidatePath('/admin');
+  redirect(back('saved'));
 }
 
 export type CellSave = { ok: true; shown: string } | { ok: false; error: string };

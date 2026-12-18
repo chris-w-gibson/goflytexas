@@ -4,7 +4,6 @@ import {
   archiveLeadAction,
   callBackAction,
   deleteLeadAction,
-  markContactedAction,
   markJunkAction,
   notJunkAction,
   setOwnerAction,
@@ -14,7 +13,9 @@ import {
   updateStatusAction,
 } from '@/app/admin/actions';
 import { getLeadById } from '@/lib/leads';
-import { PIPELINE_STATUSES, subscriptionLabel } from '@/lib/leadFilters';
+import { PIPELINE_STATUSES, STATUS_LABELS, statusBadgeClass, statusLabel, subscriptionLabel } from '@/lib/leadFilters';
+import { ackDone } from '@/lib/outcomes';
+import { handOverWords } from '@/lib/handOver';
 import { formatDuration, responseState } from '@/lib/followup';
 import { NotesSection } from './NotesSection';
 import { CallsSection } from './CallsSection';
@@ -52,7 +53,7 @@ export default async function LeadDetailPage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams?: { callback?: string; junk?: string; remind?: string };
+  searchParams?: { callback?: string; junk?: string; remind?: string; saved?: string; handed?: string };
 }) {
   const lead = await getLeadById(params.id);
   if (!lead) notFound();
@@ -71,6 +72,10 @@ export default async function LeadDetailPage({
   const now = new Date();
   const followUp = followUpState(lead.followUpAt, now);
   const remindSaid = remindDoneWords(searchParams?.remind, lead.followUpAt);
+  // What "Hand over" just did (`?handed=`), and whether the person was emailed.
+  const handedSaid = handOverWords(searchParams?.handed, ownerName ?? null);
+  // What the status control just did (`?saved=status-…`). Only its own lines are read here.
+  const statusSaid = searchParams?.saved?.startsWith('status-') ? ackDone(searchParams.saved) : null;
   // What "Mark as junk" / "Not junk" just did (`?junk=`).
   const junk = searchParams?.junk;
   const junkNotice =
@@ -87,7 +92,7 @@ export default async function LeadDetailPage({
   return (
     <div className="space-y-6 max-w-3xl">
       <div>
-        <Link href="/admin/leads" className="text-sky-700 hover:underline text-sm">← Back to leads</Link>
+        <Link href="/admin" className="text-sky-700 hover:underline text-sm">← Back to leads</Link>
         <h1 className="text-2xl font-bold mt-2">{lead.name}</h1>
         {lead.soft && (
           <p className="mt-1 text-sm text-slate-600" data-testid="lead-soft">
@@ -207,9 +212,28 @@ export default async function LeadDetailPage({
               </form>
             ) : null}
           </span>
+          {handedSaid ? (
+            <span
+              role="status"
+              data-testid="handed-notice"
+              className={`block text-xs mt-1 ${handedSaid.tone === 'ok' ? 'text-green-800' : 'text-amber-800'}`}
+            >
+              {handedSaid.text}
+            </span>
+          ) : null}
         </Row>
         <Row label="Status">
-          <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${badge(lead.status)}`}>{lead.status}</span>
+          <span className="inline-flex flex-wrap items-center gap-3">
+            <span
+              className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${statusBadgeClass(lead.status)}`}
+              data-testid="lead-status-now"
+            >
+              {statusLabel(lead.status)}
+            </span>
+            <a href="#actions" className="text-xs text-sky-700 hover:underline">
+              Change it
+            </a>
+          </span>
         </Row>
         <Row label="Subscribed">
           <span className="inline-flex items-center gap-3">
@@ -263,31 +287,49 @@ export default async function LeadDetailPage({
       <div id="actions" className="bg-white rounded-lg border border-slate-200 p-6 space-y-4 scroll-mt-4">
         <h2 className="font-semibold">Actions</h2>
 
-        <form action={markContactedAction} className="flex items-center gap-3">
+        {/* Jim 2026-12-17: one status control showing the latest status, in place of "Mark
+            contacted (now)" and "Set status" ("something makes me feel like I need to click this
+            and I do not need to click it. And what does the parentheses now mean?"). */}
+        <form action={updateStatusAction} className="space-y-2" data-testid="lead-status">
           <input type="hidden" name="id" value={lead.id} />
-          <button
-            type="submit"
-            className="bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-amber-700"
-          >
-            Mark contacted (now)
-          </button>
-          <span className="text-xs text-slate-500">Records that a person reached out: stamps first-response time (once), updates last-contacted, and moves a new lead to contacted.</span>
-        </form>
-
-        <form action={updateStatusAction} className="flex items-center gap-3">
-          <input type="hidden" name="id" value={lead.id} />
-          <label htmlFor="status" className="text-sm font-medium">Set status:</label>
-          <select id="status" name="status" defaultValue={lead.status} className="border border-slate-300 rounded px-2 py-1 text-sm">
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </select>
-          <button
-            type="submit"
-            className="bg-navy-900 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-navy-800"
-          >
-            Update
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <label htmlFor="status" className="text-sm font-medium">
+              Status:
+            </label>
+            <select
+              id="status"
+              name="status"
+              defaultValue={lead.status}
+              className="border border-slate-300 rounded px-2 py-2 text-sm bg-white font-medium"
+            >
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {STATUS_LABELS[s]}
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              className="bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-amber-700"
+            >
+              Save status
+            </button>
+          </div>
+          <p className="text-xs text-slate-500">
+            Contacted records that you reached out just now. Converted is a booking. Gave up is a lead you tried and
+            got nowhere with.
+          </p>
+          {statusSaid ? (
+            <p
+              role="status"
+              data-testid="status-notice"
+              className={`rounded-lg border px-3 py-2 text-sm ${
+                statusSaid.tone === 'ok' ? 'bg-green-50 border-green-200 text-green-800' : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}
+            >
+              {statusSaid.text}
+            </p>
+          ) : null}
         </form>
 
         {/* Trent 2026-12-16 (Suggestions): "Can we add in a reminder for a follow up in this screen". */}
@@ -421,13 +463,4 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
       <div className="text-slate-800">{children}</div>
     </div>
   );
-}
-
-function badge(status: string): string {
-  switch (status) {
-    case 'new': return 'bg-sky-100 text-sky-900';
-    case 'contacted': return 'bg-amber-100 text-amber-900';
-    case 'converted': return 'bg-green-100 text-green-900';
-    default: return 'bg-slate-100';
-  }
 }

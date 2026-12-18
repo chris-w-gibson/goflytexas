@@ -2,11 +2,11 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ACCEPT, checkUpload, formatBytes, type MediaKind } from '@/lib/media/rules';
+import { ACCEPT, checkUpload, formatBytes, READY_LABEL, type MediaKind } from '@/lib/media/rules';
 
 /**
  * One picked file. It waits as a line with its own "who or what" and its own
- * "Ready to post" tick until Add is pressed (Jim 2026-12-01: both "per line if
+ * "Ready to post on social media" tick until Add is pressed (Jim 2026-12-01: both "per line if
  * multiple items are added at one time").
  */
 type Job = {
@@ -284,7 +284,7 @@ export function MediaUploader() {
                         onChange={(e) => patch(j.id, { ready: e.target.checked })}
                         data-testid="media-ready"
                       />
-                      Ready to post
+                      {READY_LABEL}
                     </label>
                     {j.id === picked[0]?.id && picked.length > 1 && firstNote && (
                       <button

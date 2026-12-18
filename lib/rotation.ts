@@ -389,13 +389,14 @@ export function whatTheyDid(lead: {
   lastNote: { authorName: string; body: string } | null;
 }): FollowThrough {
   const note = lead.lastNote;
-  const converted = lead.status === 'converted';
+  // The two statuses that close a lead lead the line, so the list says how it ended.
+  const ended = lead.status === 'converted' ? 'Converted' : lead.status === 'gave_up' ? 'Gave up' : null;
   if (note) {
     const body = note.body.replace(/\s+/g, ' ').trim();
     const short = body.length > 90 ? `${body.slice(0, 89).trimEnd()}…` : body;
-    return { text: converted ? `Converted. ${short}` : short, who: note.authorName, done: true };
+    return { text: ended ? `${ended}. ${short}` : short, who: note.authorName, done: true };
   }
-  if (converted) return { text: 'Converted', who: null, done: true };
+  if (ended) return { text: ended, who: null, done: true };
   if (lead.firstContactedAt) return { text: 'Marked contacted, no note', who: null, done: true };
   return { text: 'Nothing yet', who: null, done: false };
 }

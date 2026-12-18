@@ -6,7 +6,6 @@ import {
   archiveLead,
   createLead,
   deleteLead,
-  markContacted,
   setSubscription,
   unarchiveLead,
   updateLeadStatus,
@@ -15,7 +14,8 @@ import {
 import { PIPELINE_STATUSES } from '@/lib/leadFilters';
 import { manualLeadInputSchema, manualPreferredContact } from '@/lib/validation';
 import { getSessionFromCookies, getUserById } from '@/lib/auth';
-import { addLeadNote, setFollowUp } from '@/lib/leads';
+import { addLeadNote, latestLeadNote, setFollowUp } from '@/lib/leads';
+import { handOverCode, handOverPlan } from '@/lib/handOver';
 import { remindDone, remindNote, remindPlan } from '@/lib/followUpReminder';
 import { clearLeadJunk, loadRotation, markLeadJunk, rotationDay, setLeadOwner } from '@/lib/rotationStore';
 import { junkWords } from '@/lib/rotation';
@@ -87,30 +87,33 @@ export async function createManualLeadAction(formData: FormData) {
     }
   }
   revalidateLead();
-  redirect('/admin/leads');
+  redirect('/admin');
 }
 
+/**
+ * The one status control on the lead sheet (Jim 2026-12-17: "it should really just be like,
+ * what is the status? Most recent status up there", with a drop-down). It replaced "Mark
+ * contacted (now)" and "Set status": picking Contacted records the touch the button did.
+ * The page comes back saying what was saved, or that nothing changed.
+ */
 export async function updateStatusAction(formData: FormData) {
   const id = String(formData.get('id') ?? '');
   const status = String(formData.get('status') ?? '');
   if (!id || !VALID_STATUSES.includes(status as LeadStatus)) {
     throw new Error('Invalid id or status');
   }
+  const lead = await getLeadById(id);
+  if (!lead) throw new Error('Lead not found');
+  if (lead.status === status) redirect(`/admin/leads/${id}?saved=status-same#actions`);
   await updateLeadStatus(id, status as LeadStatus);
   revalidateLead(id);
-}
-
-export async function markContactedAction(formData: FormData) {
-  const id = String(formData.get('id') ?? '');
-  if (!id) throw new Error('Missing id');
-  await markContacted(id);
-  revalidateLead(id);
+  redirect(`/admin/leads/${id}?saved=status-${status}#actions`);
 }
 
 /**
  * Hand a lead to a named person, or to nobody (Jim 2026-11-22: "if somebody
  * just leaves one day, we can pick up right where they left off"). The hand-over
- * is written on the lead; the rotation does not move.
+ * is written on the lead; the rotation does not move. Who is emailed: `handOverPlan`.
  */
 export async function setOwnerAction(formData: FormData) {
   const session = await getSessionFromCookies();
@@ -120,13 +123,41 @@ export async function setOwnerAction(formData: FormData) {
   if (!id) throw new Error('Missing id');
   const owner = ownerId ? await getUserById(ownerId) : undefined;
   if (ownerId && (!owner || owner.disabled)) throw new Error('That person cannot take leads');
+  const lead = await getLeadById(id);
+  if (!lead) throw new Error('Lead not found');
+  const by = session.name || session.email;
+  const plan = handOverPlan({
+    currentOwnerId: lead.ownerId,
+    next: owner ? { id: owner.id, name: owner.name, inRotation: owner.inRotation } : null,
+    byUserId: session.uid,
+  });
+  if (plan.kind === 'same') redirect(`/admin/leads/${id}?handed=same`);
+  // What the lead's own page said last, for "where it stands" in the email: read before the
+  // hand-over note is written, or that note would be it.
+  const lastNote = plan.kind === 'person' && plan.email ? await latestLeadNote(id) : undefined;
   await setLeadOwner(id, owner?.id ?? null);
   await addLeadNote({
     leadId: id,
-    authorName: session.name || session.email,
+    authorName: by,
     body: owner ? `Handed to ${owner.name}.` : 'Taken back: nobody holds this lead now.',
   });
+  // Jim 2026-12-17: the person it was handed to gets the lead email, saying who handed it
+  // over. The hand-over is already saved; an email that fails is said on the page.
+  let emailSent = false;
+  if (plan.kind === 'person' && plan.email && owner) {
+    try {
+      await sendAdminNotification(
+        { ...lead, ownerId: owner.id },
+        { owner: { id: owner.id, name: owner.name, email: owner.email }, handedBy: by, lastNote: lastNote ?? null },
+      );
+      emailSent = true;
+      void textLeadOwner(owner.id);
+    } catch (err) {
+      console.error(`[leads] lead ${id} handed to ${owner.id}, but the email to them failed`, err);
+    }
+  }
   revalidateLead(id);
+  redirect(`/admin/leads/${id}?handed=${handOverCode(plan, emailSent)}`);
 }
 
 /**
@@ -241,5 +272,5 @@ export async function deleteLeadAction(formData: FormData) {
   }
   await deleteLead(id);
   revalidateLead();
-  redirect('/admin/leads?deleted=1');
+  redirect('/admin?deleted=1');
 }

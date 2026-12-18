@@ -26,6 +26,8 @@ export const leadStatus = pgEnum('lead_status', [
   'contacted',
   'converted',
   'unsubscribed',
+  // 0024 (Jim 2026-12-17): tried and got nowhere ("I give up. I've tried. They're dead").
+  'gave_up',
 ]);
 
 export const leadSource = pgEnum('lead_source', ['web', 'manual', 'phone']);
