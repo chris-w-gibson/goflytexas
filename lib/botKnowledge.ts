@@ -11,6 +11,7 @@ import {
   type KnowledgeSource,
 } from '@/lib/botKnowledgeRules';
 import { clearKnowledgeCache, readKnowledgeCache, writeKnowledgeCache } from '@/lib/knowledgeCache';
+import { PDF_NO_TEXT, readPdfText } from '@/lib/pdfText';
 
 export { formatKnowledgeText, MAX_EXTRACTED_BYTES, NO_KNOWLEDGE_FALLBACK };
 /** Max upload size accepted before extraction (PDFs compress text well). */
@@ -34,9 +35,16 @@ export function isSupportedUpload(filename: string, mimeType: string): boolean {
 }
 
 /**
+ * A file we will not take, with the reason in words for the person who dropped it. Anything
+ * else thrown while reading a file is a fault of ours: it is logged, and the page says the
+ * file could not be read (Jim was shown "DOMMatrix is not defined", 2026-12-17).
+ */
+export class UploadRefused extends Error {}
+
+/**
  * Extract plain text from an uploaded document buffer.
- * PDFs go through pdf-parse; .txt/.md pass through as UTF-8.
- * Throws with a user-facing message on unsupported/oversized/empty input.
+ * PDFs go through `readPdfText`; .txt/.md pass through as UTF-8.
+ * Throws `UploadRefused`, worded for the person, on unsupported/oversized/empty input.
  */
 export async function extractText(
   buffer: Buffer,
@@ -44,22 +52,16 @@ export async function extractText(
   mimeType: string,
 ): Promise<string> {
   if (!isSupportedUpload(filename, mimeType)) {
-    throw new Error('Unsupported file type. Upload a PDF, Word (.docx), .txt, or .md file.');
+    throw new UploadRefused('Unsupported file type. Upload a PDF, Word (.docx), .txt, or .md file.');
   }
   if (buffer.byteLength > MAX_UPLOAD_BYTES) {
-    throw new Error('File is too large (max 10 MB).');
+    throw new UploadRefused('File is too large (max 10 MB).');
   }
 
   let text: string;
-  if (mimeType === 'application/pdf' || filename.toLowerCase().endsWith('.pdf')) {
-    const { PDFParse } = await import('pdf-parse');
-    const parser = new PDFParse({ data: new Uint8Array(buffer) });
-    try {
-      const result = await parser.getText();
-      text = result.text;
-    } finally {
-      await parser.destroy();
-    }
+  const isPdf = mimeType === 'application/pdf' || filename.toLowerCase().endsWith('.pdf');
+  if (isPdf) {
+    text = await readPdfText(buffer);
   } else if (
     mimeType === DOCX_MIME ||
     filename.toLowerCase().endsWith('.docx')
@@ -74,12 +76,10 @@ export async function extractText(
   text = text.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 
   if (!text) {
-    throw new Error(
-      'No text could be extracted. If this is a scanned PDF, export it with selectable text and try again.',
-    );
+    throw new UploadRefused(isPdf ? PDF_NO_TEXT : 'No text could be read from this file.');
   }
   if (Buffer.byteLength(text, 'utf-8') > MAX_EXTRACTED_BYTES) {
-    throw new Error(
+    throw new UploadRefused(
       `Extracted text is too long (over ${Math.round(MAX_EXTRACTED_BYTES / 1024)} KB). Split the document into smaller files and upload them separately.`,
     );
   }

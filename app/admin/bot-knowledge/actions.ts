@@ -8,6 +8,7 @@ import {
   createBotDocument,
   deleteBotDocument,
   extractText,
+  UploadRefused,
   getBotDocument,
   invalidateKnowledgeCache,
   setBotDocumentActive,
@@ -46,7 +47,11 @@ export async function uploadBotDocumentAction(
     const buffer = Buffer.from(await file.arrayBuffer());
     content = await extractText(buffer, file.name, file.type);
   } catch (err) {
-    return { error: err instanceof Error ? err.message : 'Could not read the file.' };
+    if (err instanceof UploadRefused) return { error: err.message };
+    console.error(`[bot-knowledge] could not read "${file.name}" (${file.type}, ${file.size} bytes)`, err);
+    return {
+      error: 'This file could not be read. Type what it says in the box above for now.',
+    };
   }
 
   const session = await getSessionFromCookies();

@@ -60,9 +60,9 @@ describe('readyFromForm', () => {
 describe('readyWords', () => {
   it('says whether it is ready and who marked it', () => {
     expect([readyWords(ready), readyWords({ clearedToPost: true, clearedByName: null }), readyWords(NO_POST_MARKS)]).toEqual([
-      'Ready to post. Marked by Mark King.',
-      'Ready to post.',
-      'Not marked ready to post.',
+      'Ready to post on social media. Marked by Mark King.',
+      'Ready to post on social media.',
+      'Not marked ready to post on social media.',
     ]);
   });
 });

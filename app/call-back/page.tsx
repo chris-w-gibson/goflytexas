@@ -59,7 +59,7 @@ export default async function CallBackPage({
         <h1 className="text-2xl font-bold mb-2">Link not recognised</h1>
         <p className="text-slate-600">
           This call link is missing or no longer valid. Open the lead in the{' '}
-          <Link href="/admin/leads" className="text-sky-700 hover:underline">admin console</Link>{' '}
+          <Link href="/admin" className="text-sky-700 hover:underline">admin console</Link>{' '}
           instead.
         </p>
       </Layout>

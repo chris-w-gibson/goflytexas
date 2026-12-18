@@ -368,7 +368,7 @@ export default async function OnCallPage({ searchParams }: { searchParams?: { sa
       <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-2" data-testid="rotation-recent">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-semibold text-navy-900">Latest leads handed out</h2>
-          <Link href="/admin/leads" className="text-sm text-sky-700 hover:underline">
+          <Link href="/admin" className="text-sm text-sky-700 hover:underline">
             All leads
           </Link>
         </div>

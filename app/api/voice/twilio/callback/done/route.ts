@@ -28,6 +28,7 @@ export async function POST(req: NextRequest) {
     console.error('callback done failed', err);
     return hangupTwiml();
   });
+  revalidatePath('/admin');
   revalidatePath('/admin/leads');
   revalidatePath('/admin/calls');
   return xml(out);

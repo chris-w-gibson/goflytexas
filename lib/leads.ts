@@ -1,8 +1,8 @@
-import { and, desc, eq, gt, ilike, isNotNull, isNull, lte, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, ilike, inArray, isNotNull, isNull, lte, notInArray, or, sql } from 'drizzle-orm';
 import { db } from './db';
 import { emailEvents, leadNotes, leads, type Lead, type NewLead } from './db/schema';
 import { NON_SALES_INTERESTS } from '@/lib/constants';
-import { phoneSearchDigits } from './leadFilters';
+import { phoneSearchDigits, WEEKLY_EMAIL_STATUSES } from './leadFilters';
 import {
   dueFollowupStep,
   FOLLOWUP_MAX_AGE_DAYS,
@@ -92,8 +92,10 @@ export async function updateLeadStatus(
   status: LeadStatus,
 ): Promise<Lead | undefined> {
   const now = new Date();
-  // A human moving a lead to contacted/converted counts as the first touch.
-  const humanTouch = status === 'contacted' || status === 'converted';
+  // A person saying Contacted, Converted or Gave up has worked the lead: the first of those
+  // is the first touch. Contacted is also "I reached out just now", which is what the old
+  // "Mark contacted (now)" button recorded (the two became one control, Jim 2026-12-17).
+  const humanTouch = status !== 'new';
   const [row] = await db
     .update(leads)
     .set({
@@ -102,6 +104,7 @@ export async function updateLeadStatus(
       ...(humanTouch
         ? { firstContactedAt: sql`coalesce(${leads.firstContactedAt}, ${now})` }
         : {}),
+      ...(status === 'contacted' ? { lastContactedAt: now } : {}),
     })
     .where(eq(leads.id, id))
     .returning();
@@ -326,7 +329,7 @@ export async function findFollowupCandidates(opts?: {
           isNull(leads.flightInterest),
           notInArray(leads.flightInterest, NON_SALES_INTERESTS as string[]),
         ),
-        or(eq(leads.status, 'new'), eq(leads.status, 'contacted')),
+        inArray(leads.status, [...WEEKLY_EMAIL_STATUSES]),
         gt(leads.createdAt, oldest),
       ),
     )
@@ -399,6 +402,7 @@ export async function countLeads(): Promise<{
   new_: number;
   contacted: number;
   converted: number;
+  gaveUp: number;
   unsubscribed: number;
   archived: number;
 }> {
@@ -410,6 +414,7 @@ export async function countLeads(): Promise<{
       new_: sql<number>`count(*) filter (where status = 'new' and archived_at is null)::int`,
       contacted: sql<number>`count(*) filter (where status = 'contacted' and archived_at is null)::int`,
       converted: sql<number>`count(*) filter (where status = 'converted' and archived_at is null)::int`,
+      gaveUp: sql<number>`count(*) filter (where status = 'gave_up' and archived_at is null)::int`,
       unsubscribed: sql<number>`count(*) filter (where unsubscribed)::int`,
       archived: sql<number>`count(*) filter (where archived_at is not null)::int`,
     })

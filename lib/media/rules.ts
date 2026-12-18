@@ -136,8 +136,11 @@ export function parseFilter(v: string | string[] | undefined): MediaFilter {
  * to be for the school's social pages, so there is no consent tick and no admin
  * sign-off any more: anyone signed in ticks an item ready, or takes the tick
  * off, and the mark keeps who set it. It lives in the columns the 11/29
- * sign-off used (`cleared_to_post`, `cleared_at`, `cleared_by_name`), so what
- * was signed off then reads as ready now. The two "we want to post this"
+ * sign-off used (`cleared_to_post`, `cleared_at`, `cleared_by_name`). A mark a
+ * person set always has its date; the 54 rows that carried the first version's
+ * upload tick ("OK to post publicly", no date, no name) read as ready until
+ * migration 0023 took the mark off them (Jim 2026-12-17: "we need to clear out
+ * these other ones, all the old ones"). The two "we want to post this"
  * columns are no longer written and are emptied by the next save.
  */
 export type PostMarks = {
@@ -167,8 +170,15 @@ export function readyMarks(current: PostMarks, byName: string, ready: boolean | 
   return ready ? { ...NO_POST_MARKS, clearedToPost: true, clearedAt: now, clearedByName: byName } : { ...NO_POST_MARKS };
 }
 
+/**
+ * What the mark is called, everywhere it is printed (Jim 2026-12-17: "is made ready to post
+ * on social media … something that's a real clear indication"). "Ready to post" alone left
+ * it open what it was ready for.
+ */
+export const READY_LABEL = 'Ready to post on social media';
+
 /** The line under a tile's details. */
 export function readyWords(m: Pick<PostMarks, 'clearedToPost' | 'clearedByName'>): string {
-  if (!m.clearedToPost) return 'Not marked ready to post.';
-  return m.clearedByName ? `Ready to post. Marked by ${m.clearedByName}.` : 'Ready to post.';
+  if (!m.clearedToPost) return 'Not marked ready to post on social media.';
+  return m.clearedByName ? `${READY_LABEL}. Marked by ${m.clearedByName}.` : `${READY_LABEL}.`;
 }

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { getSessionFromCookies } from '@/lib/auth';
 import type { MediaItem } from '@/lib/db/schema';
-import { formatBytes, formatDuration, parseFilter, readyWords, type MediaFilter } from '@/lib/media/rules';
+import { formatBytes, formatDuration, parseFilter, READY_LABEL, readyWords, type MediaFilter } from '@/lib/media/rules';
 import { mediaStorage } from '@/lib/media/storage';
 import { listMedia, mediaTotals } from '@/lib/media/store';
 import { MediaUploader } from './MediaUploader';
@@ -48,10 +48,10 @@ function Tile({
         )}
         {item.clearedToPost && (
           <span
-            className="absolute top-1.5 right-1.5 text-[11px] bg-emerald-600 text-white rounded px-1.5 py-0.5"
+            className="absolute top-1.5 right-1.5 max-w-[calc(100%-0.75rem)] text-right leading-tight text-[11px] bg-emerald-600 text-white rounded px-1.5 py-0.5"
             data-testid="media-ready-badge"
           >
-            Ready to post
+            {READY_LABEL}
           </span>
         )}
       </a>
@@ -80,8 +80,7 @@ function Tile({
                 />
                 <label className="flex items-center gap-1.5 text-slate-700">
                   <input type="hidden" name="has_ready" value="1" />
-                  <input type="checkbox" name="ready" defaultChecked={item.clearedToPost} data-testid="media-ready" /> Ready to
-                  post
+                  <input type="checkbox" name="ready" defaultChecked={item.clearedToPost} data-testid="media-ready" /> {READY_LABEL}
                 </label>
                 <button type="submit" className="w-full bg-navy-900 text-white rounded-lg px-2 py-1.5 font-medium">
                   Save
@@ -118,7 +117,7 @@ export default async function MediaPage({ searchParams }: { searchParams: { show
     { key: 'all', label: 'Everything', count: totals.items },
     { key: 'photo', label: 'Photos', count: totals.photos },
     { key: 'video', label: 'Videos', count: totals.videos },
-    { key: 'cleared', label: 'Ready to post', count: totals.cleared },
+    { key: 'cleared', label: READY_LABEL, count: totals.cleared },
   ];
 
   return (
@@ -128,7 +127,7 @@ export default async function MediaPage({ searchParams }: { searchParams: { show
         <p className="text-sm text-slate-600 mt-1">
           One place for the school&apos;s photos and videos. Everything here is for the school&apos;s social
           pages, and anyone signed in can download it. Add them from your phone, say who or what is in each
-          one, and tick the ones that are ready to post.
+          one, and tick the ones that are ready to post on social media.
         </p>
       </div>
 

@@ -46,13 +46,13 @@ describe('parseLeadListParams', () => {
 describe('leadListHref', () => {
   it('round-trips the filters', () => {
     const params = parseLeadListParams({ status: 'new', q: 'jack corn', subscribed: 'no' });
-    expect(leadListHref(params)).toBe('/admin/leads?status=new&q=jack+corn&subscribed=no');
+    expect(leadListHref(params)).toBe('/admin?status=new&q=jack+corn&subscribed=no');
     expect(parseLeadListParams(Object.fromEntries(new URL('https://x' + leadListHref(params)).searchParams))).toEqual(params);
   });
 
   it('is the bare list with nothing set', () => {
-    expect(leadListHref({ view: 'active' })).toBe('/admin/leads');
-    expect(leadListHref({ view: 'archived' })).toBe('/admin/leads?view=archived');
+    expect(leadListHref({ view: 'active' })).toBe('/admin');
+    expect(leadListHref({ view: 'archived' })).toBe('/admin?view=archived');
   });
 });
 
@@ -80,7 +80,7 @@ describe('the went-to filter', () => {
 
   it('keeps the person in the link beside the other filters', () => {
     expect(leadListHref({ view: 'active', status: 'new', owner: mark })).toBe(
-      `/admin/leads?status=new&owner=${mark}`,
+      `/admin?status=new&owner=${mark}`,
     );
   });
 });

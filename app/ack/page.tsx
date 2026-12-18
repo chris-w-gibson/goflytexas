@@ -203,7 +203,7 @@ export default async function AckPage({
         </h1>
         <p className="text-slate-600">
           The lead and its notes are gone for good. The link in that email no longer opens anything. The rest are
-          in the <Link href="/admin/leads" className="text-sky-700 hover:underline">admin console</Link>.
+          in the <Link href="/admin" className="text-sky-700 hover:underline">admin console</Link>.
         </p>
       </Layout>
     );
@@ -215,7 +215,7 @@ export default async function AckPage({
         <h1 className="text-2xl font-bold mb-2">Link not recognised</h1>
         <p className="text-slate-600">
           This acknowledge link is missing or no longer valid. Open the lead in the{' '}
-          <Link href="/admin/leads" className="text-sky-700 hover:underline">admin console</Link>{' '}
+          <Link href="/admin" className="text-sky-700 hover:underline">admin console</Link>{' '}
           instead.
         </p>
       </Layout>
