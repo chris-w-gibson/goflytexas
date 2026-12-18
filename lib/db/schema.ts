@@ -335,6 +335,10 @@ export const mediaItems = pgTable('media_items', {
   clearedByName: text('cleared_by_name'),
   postRequestedAt: timestamp('post_requested_at', { withTimezone: true }),
   postRequestedByName: text('post_requested_by_name'),
+  // 0025: a person posted it by hand and marked it here (Jim 12/17, Chris 12/18).
+  postedAt: timestamp('posted_at', { withTimezone: true }),
+  postedByName: text('posted_by_name'),
+  postedWhere: text('posted_where'),
   uploadedBy: uuid('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
   uploadedByName: text('uploaded_by_name').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

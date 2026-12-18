@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { getSessionFromCookies } from '@/lib/auth';
-import { cleanNote, isUuid, readyFromForm, readyMarks } from '@/lib/media/rules';
+import { cleanNote, isUuid, NOT_POSTED, placesFromForm, postedMarks, readyFromForm, readyMarks } from '@/lib/media/rules';
 import { mediaStorage, removeStored } from '@/lib/media/storage';
 import { deleteMedia, getMedia, updateMedia } from '@/lib/media/store';
 
@@ -30,6 +30,26 @@ export async function saveMediaAction(formData: FormData): Promise<void> {
     postRequestedAt: marks.postRequestedAt,
     postRequestedByName: marks.postRequestedByName,
   });
+  revalidatePath(PAGE);
+}
+
+/**
+ * Anyone signed in marks a file as posted, with where, after putting it on a social page by
+ * hand (Chris 2026-12-18: a person posts, the app does not). `undo=1` takes the mark off.
+ * The tile says what is recorded, on the picture and under Details.
+ */
+export async function markPostedAction(formData: FormData): Promise<void> {
+  const session = await requireSession();
+  const id = formData.get('id');
+  if (!isUuid(id)) return;
+  const item = await getMedia(id);
+  if (!item) return;
+  const undo = formData.get('undo') === '1';
+  if (undo ? !item.postedAt : Boolean(item.postedAt)) return; // a form sent twice changes nothing
+  await updateMedia(
+    id,
+    undo ? NOT_POSTED : postedMarks(session.name || session.email, placesFromForm(formData.getAll('where')), new Date()),
+  );
   revalidatePath(PAGE);
 }
 
